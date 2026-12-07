@@ -30,6 +30,9 @@ Linux / macOS:
 make setup     # create venv + install packages
 make data      # download data into data/raw/
 make check     # sanity check the data
+make prepare   # clean data + build features -> data/processed/
+make train     # train XGBoost -> models/model.joblib + models/metrics.json
+make test      # run the tests
 make notebook  # open JupyterLab
 ```
 
@@ -39,6 +42,9 @@ Windows (PowerShell):
 .\tasks.ps1 setup
 .\tasks.ps1 data
 .\tasks.ps1 check
+.\tasks.ps1 prepare
+.\tasks.ps1 train                  # or: .\tasks.ps1 train --model linreg --max-depth 8
+.\tasks.ps1 test
 .\tasks.ps1 notebook
 ```
 

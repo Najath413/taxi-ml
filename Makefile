@@ -1,4 +1,4 @@
-.PHONY: setup data check notebook
+.PHONY: setup data check prepare train test notebook
 
 setup:
 	python3 -m venv .venv
@@ -10,6 +10,15 @@ data:
 
 check:
 	.venv/bin/python src/check_data.py
+
+prepare:
+	.venv/bin/python -m src.prepare
+
+train:
+	.venv/bin/python -m src.train
+
+test:
+	.venv/bin/python -m pytest -q
 
 notebook:
 	.venv/bin/jupyter lab
