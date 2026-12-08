@@ -6,8 +6,8 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 ## Status
 
 - [x] Phase 0 — Setup and data download
-- [ ] Phase 1 — Model (EDA, features, baseline, XGBoost)
-- [ ] Phase 2 — Experiment tracking (MLflow)
+- [x] Phase 1 — Model (EDA, features, baseline, XGBoost)
+- [x] Phase 2 — Experiment tracking (MLflow): tracking, tuning, model registry
 - [ ] Phase 3 — Pipelines + data versioning (Airflow, DVC)
 - [ ] Phase 4 — Serving (FastAPI, Docker)
 - [ ] Phase 5 — CI/CD + Kubernetes
@@ -24,6 +24,12 @@ NYC TLC Trip Record Data — https://www.nyc.gov/site/tlc/about/tlc-trip-record-
 
 ## Quick start
 
+Needs Python 3.12 and Docker. Start the services first:
+
+```bash
+docker compose up -d     # MLflow at http://localhost:5000
+```
+
 Linux / macOS:
 
 ```bash
@@ -31,7 +37,9 @@ make setup     # create venv + install packages
 make data      # download data into data/raw/
 make check     # sanity check the data
 make prepare   # clean data + build features -> data/processed/
-make train     # train XGBoost -> models/model.joblib + models/metrics.json
+make train     # train XGBoost, log the run (params, metrics, model) to MLflow
+make tune      # random search: 15 XGBoost settings, each logged to MLflow
+make register  # best run vs current models:/taxi-duration@production, promote only if better
 make test      # run the tests
 make notebook  # open JupyterLab
 ```
@@ -44,6 +52,8 @@ Windows (PowerShell):
 .\tasks.ps1 check
 .\tasks.ps1 prepare
 .\tasks.ps1 train                  # or: .\tasks.ps1 train --model linreg --max-depth 8
+.\tasks.ps1 tune                   # or: .\tasks.ps1 tune --trials 30
+.\tasks.ps1 register
 .\tasks.ps1 test
 .\tasks.ps1 notebook
 ```
@@ -61,5 +71,6 @@ taxi-mlops/
 ├── serving/          # FastAPI app (Phase 4)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
 ├── infra/            # k8s, Terraform (Phase 5)
-└── tests/
+├── tests/
+└── docker-compose.yml  # local services: MLflow (more added in later phases)
 ```
