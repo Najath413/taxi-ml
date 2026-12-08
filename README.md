@@ -7,7 +7,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 
 - [x] Phase 0 — Setup and data download
 - [x] Phase 1 — Model (EDA, features, baseline, XGBoost)
-- [x] Phase 2 — Experiment tracking (MLflow): tracking, tuning, model registry
+- [x] Phase 2 — Experiment tracking (MLflow): tracking, Optuna tuning, model registry
 - [ ] Phase 3 — Pipelines + data versioning (Airflow, DVC)
 - [ ] Phase 4 — Serving (FastAPI, Docker)
 - [ ] Phase 5 — CI/CD + Kubernetes
@@ -38,7 +38,7 @@ make data      # download data into data/raw/
 make check     # sanity check the data
 make prepare   # clean data + build features -> data/processed/
 make train     # train XGBoost, log the run (params, metrics, model) to MLflow
-make tune      # random search: 15 XGBoost settings, each logged to MLflow
+make tune      # Optuna (TPE): 20 XGBoost settings, each logged to MLflow
 make register  # best run vs current models:/taxi-duration@production, promote only if better
 make test      # run the tests
 make notebook  # open JupyterLab
@@ -52,7 +52,7 @@ Windows (PowerShell):
 .\tasks.ps1 check
 .\tasks.ps1 prepare
 .\tasks.ps1 train                  # or: .\tasks.ps1 train --model linreg --max-depth 8
-.\tasks.ps1 tune                   # or: .\tasks.ps1 tune --trials 30
+.\tasks.ps1 tune                   # or: .\tasks.ps1 tune --trials 40   /   --sampler random
 .\tasks.ps1 register
 .\tasks.ps1 test
 .\tasks.ps1 notebook

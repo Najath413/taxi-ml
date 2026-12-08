@@ -7,4 +7,5 @@ matplotlib>=3.8
 seaborn>=0.13
 jupyterlab>=4.0
 mlflow==3.18.0  # must match the server image in docker-compose.yml
+optuna==5.1.0
 pytest>=8.0
