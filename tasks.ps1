@@ -6,7 +6,9 @@ param(
     [Parameter(ValueFromRemainingArguments)][string[]]$Rest
 )
 
-$ErrorActionPreference = 'Stop'
+# Don't use $ErrorActionPreference = 'Stop' here: Python tools (like MLflow) print normal
+# INFO messages to stderr, and Windows PowerShell would treat them as errors.
+# Success or failure is decided by the program's exit code instead (exit $LASTEXITCODE below).
 Set-Location $PSScriptRoot
 $py = '.\.venv\Scripts\python.exe'
 
@@ -23,3 +25,4 @@ switch ($Task) {
     'test'     { & $py -m pytest -q @Rest }
     'notebook' { & .\.venv\Scripts\jupyter.exe lab }
 }
+exit $LASTEXITCODE

@@ -78,6 +78,15 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def features_to_dicts(df: pd.DataFrame) -> list[dict]:
+    """Table -> one dict per trip, e.g. {'PU_DO': '74_75', 'hour': '8', ...}.
+
+    First step of the model Pipeline (train.py): it lets the saved model accept a
+    normal table, which is what MLflow sends when it loads or serves a model.
+    """
+    return df[FEATURES].to_dict(orient="records")
+
+
 def prepare_month(taxi: str, month: str) -> pd.DataFrame:
     """Raw file -> clean rows with only feature + target columns."""
     raw = read_month(taxi, month)

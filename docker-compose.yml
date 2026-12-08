@@ -1,0 +1,31 @@
+# Local MLOps services. Start: docker compose up -d   Stop: docker compose down
+# Phase 2: MLflow. Later phases add MinIO, Airflow, Prometheus, Grafana here.
+
+services:
+  mlflow:
+    # Same version as the mlflow client in requirements.txt: keep them equal.
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    container_name: mlflow
+    ports:
+      - "5000:5000" # UI + API at http://localhost:5000
+    command: >
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --serve-artifacts
+    # backend store   = database of runs: parameters, metrics, tags (SQLite file here, Postgres in a company)
+    # artifacts       = files: the saved models, charts (a folder here, S3/MinIO later)
+    # serve-artifacts = clients upload model files THROUGH the server, so they never need direct disk/S3 access
+    volumes:
+      - mlflow-data:/mlflow # keeps runs and models when the container is restarted or recreated
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  mlflow-data:
