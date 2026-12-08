@@ -12,12 +12,15 @@ services:
       mlflow server
       --host 0.0.0.0
       --port 5000
+      --workers 2
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination /mlflow/artifacts
       --serve-artifacts
     # backend store   = database of runs: parameters, metrics, tags (SQLite file here, Postgres in a company)
     # artifacts       = files: the saved models, charts (a folder here, S3/MinIO later)
     # serve-artifacts = clients upload model files THROUGH the server, so they never need direct disk/S3 access
+    # workers 2       = request-handling processes (default 4). Fewer = less memory on a laptop;
+    #                   with 4, a worker died mid-request during tuning and dropped the connection.
     volumes:
       - mlflow-data:/mlflow # keeps runs and models when the container is restarted or recreated
     healthcheck:

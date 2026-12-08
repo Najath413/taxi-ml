@@ -80,12 +80,22 @@ def check_server(uri: str) -> None:
         raise SystemExit(f"MLflow server not reachable at {uri} ({e}).\nStart it with: docker compose up -d") from e
 
 
-def train_and_log(model_name: str, params: dict, train: pd.DataFrame, val: pd.DataFrame, run_name: str | None = None) -> dict:
-    """Train one model, log everything to the active MLflow experiment, return the metrics."""
+def train_and_log(
+    model_name: str,
+    params: dict,
+    train: pd.DataFrame,
+    val: pd.DataFrame,
+    run_name: str | None = None,
+    nested: bool = False,
+) -> dict:
+    """Train one model, log everything to the active MLflow experiment, return the metrics.
+
+    nested=True makes this run a child of the run that is already open (used by tune.py).
+    """
     X_train, X_val = train[FEATURES], val[FEATURES]
     y_train, y_val = train[TARGET].to_numpy(), val[TARGET].to_numpy()
 
-    with mlflow.start_run(run_name=run_name) as run:
+    with mlflow.start_run(run_name=run_name, nested=nested) as run:
         # 1. parameters: what we chose BEFORE training
         mlflow.log_params({"model": model_name, **params, "train_rows": len(train), "val_rows": len(val)})
 

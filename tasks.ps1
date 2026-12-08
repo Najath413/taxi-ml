@@ -1,8 +1,8 @@
 # Windows equivalent of the Makefile.
-# Usage:  .\tasks.ps1 setup | data | check | prepare | train | test | notebook
+# Usage:  .\tasks.ps1 setup | data | check | prepare | train | tune | register | test | notebook
 # Extra options go to the script, e.g.:  .\tasks.ps1 train --model linreg
 param(
-    [Parameter(Mandatory)][ValidateSet('setup', 'data', 'check', 'prepare', 'train', 'test', 'notebook')][string]$Task,
+    [Parameter(Mandatory)][ValidateSet('setup', 'data', 'check', 'prepare', 'train', 'tune', 'register', 'test', 'notebook')][string]$Task,
     [Parameter(ValueFromRemainingArguments)][string[]]$Rest
 )
 
@@ -22,6 +22,8 @@ switch ($Task) {
     'check'    { & $py src/check_data.py }
     'prepare'  { & $py -m src.prepare @Rest }
     'train'    { & $py -m src.train @Rest }
+    'tune'     { & $py -m src.tune @Rest }
+    'register' { & $py -m src.register @Rest }
     'test'     { & $py -m pytest -q @Rest }
     'notebook' { & .\.venv\Scripts\jupyter.exe lab }
 }
