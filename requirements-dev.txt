@@ -1,0 +1,6 @@
+# Laptop-only extras on top of the pipeline packages: notebooks, plots, tests.
+#   pip install -r requirements-dev.txt
+-r requirements.txt
+seaborn>=0.13
+jupyterlab>=4.0
+pytest>=8.0

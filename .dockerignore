@@ -1,0 +1,5 @@
+# Files Docker may use when building from the project folder (docker/airflow/Dockerfile).
+# Only requirements.txt is needed: the code and data are mounted at run time instead,
+# so .venv, data, .env and .git never get copied into an image.
+*
+!requirements.txt

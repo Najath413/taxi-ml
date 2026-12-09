@@ -19,11 +19,13 @@ Every run is saved in MLflow (http://localhost:5000) with:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import time
 import urllib.request
 
 import mlflow
+import mlflow.data
 import mlflow.sklearn
 import numpy as np
 import pandas as pd
@@ -35,7 +37,7 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import FunctionTransformer
 from xgboost import XGBRegressor
 
-from src.prepare import FEATURES, PROCESSED_DIR, ROOT, TARGET, features_to_dicts
+from src.prepare import FEATURES, METADATA_FILE, PROCESSED_DIR, ROOT, TARGET, features_to_dicts
 
 TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000")
 EXPERIMENT = "taxi-duration"
@@ -70,6 +72,27 @@ def load_split(split: str) -> pd.DataFrame:
     return pd.read_parquet(path)
 
 
+def load_metadata() -> dict:
+    """Which data the processed files came from (written by src.prepare)."""
+    if not METADATA_FILE.exists():
+        return {}
+    return json.loads(METADATA_FILE.read_text())
+
+
+def log_data_lineage(train: pd.DataFrame, val: pd.DataFrame) -> None:
+    """Record WHICH data trained this run, so every model can be traced back to its data."""
+    meta = load_metadata()
+    # as parameters: easy to see, filter and compare in the runs table
+    mlflow.log_params({f"data_{k}": v for k, v in meta.items()})
+    # as MLflow datasets: fills the "Dataset" column in the UI, with a fingerprint of the exact rows
+    for df, split, context in [(train, "train", "training"), (val, "val", "validation")]:
+        month = meta.get(f"{split}_month", "unknown")
+        dataset = mlflow.data.from_pandas(
+            df, source=str(PROCESSED_DIR / f"{split}.parquet"), targets=TARGET, name=f"{split}-{month}"
+        )
+        mlflow.log_input(dataset, context=context)
+
+
 def check_server(uri: str) -> None:
     """Fail in 3 seconds with a clear message, instead of MLflow retrying for minutes."""
     if not uri.startswith("http"):
@@ -98,6 +121,7 @@ def train_and_log(
     with mlflow.start_run(run_name=run_name, nested=nested) as run:
         # 1. parameters: what we chose BEFORE training
         mlflow.log_params({"model": model_name, **params, "train_rows": len(train), "val_rows": len(val)})
+        log_data_lineage(train, val)  # which data: months + DVC version + row fingerprints
 
         # 2. train
         model = build_model(model_name, params)

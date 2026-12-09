@@ -1,15 +1,18 @@
-.PHONY: setup data check prepare train tune register test notebook
+.PHONY: setup data check validate prepare train tune register test notebook
 
 setup:
 	python3 -m venv .venv
 	.venv/bin/pip install --upgrade pip
-	.venv/bin/pip install -r requirements.txt
+	.venv/bin/pip install -r requirements-dev.txt
 
 data:
 	.venv/bin/python src/download_data.py
 
 check:
 	.venv/bin/python src/check_data.py
+
+validate:
+	.venv/bin/python -m src.validate
 
 prepare:
 	.venv/bin/python -m src.prepare

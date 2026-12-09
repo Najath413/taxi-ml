@@ -7,7 +7,7 @@ rule by accident, these tests fail before a bad model is trained.
 
 import pandas as pd
 
-from src.prepare import FEATURES, build_features, clean
+from src.prepare import FEATURES, build_features, clean, raw_data_version
 
 
 def trip(pickup: str, minutes: float, miles: float, pu: int = 74, do: int = 75) -> dict:
@@ -47,6 +47,14 @@ def test_clean_keeps_trips_exactly_on_the_limits():
         ]
     )
     assert len(clean(df, month="2025-01")) == 2
+
+
+def test_raw_data_version_reads_the_dvc_pointer_file(tmp_path):
+    dvc_file = tmp_path / "raw.dvc"
+    dvc_file.write_text("outs:\n- md5: 560218b8f6e3d08d7e0a0519a7b3df88.dir\n  size: 3561766\n  nfiles: 4\n  path: raw\n")
+
+    assert raw_data_version(dvc_file) == "560218b8f6e3d08d7e0a0519a7b3df88"  # ".dir" suffix removed
+    assert raw_data_version(tmp_path / "missing.dvc") == "untracked"
 
 
 def test_build_features():
