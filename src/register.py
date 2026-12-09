@@ -2,7 +2,7 @@
 
 Champion vs challenger:
     champion   = the model behind models:/taxi-duration@production right now
-    challenger = the best finished run in the experiment (lowest rmse_val), or --run-id
+    challenger = the best finished run trained on the current data (lowest rmse_val), or --run-id
 
 Both are scored on the SAME data, the TEST month (data/processed/test.parquet), at the same moment.
 Why test and not val? The challenger was PICKED because it had the lowest val error out of many
@@ -53,16 +53,28 @@ def decide(challenger: float, champion: float | None, baseline: float, min_impro
     return True, f"{improvement:+.2%} vs the champion (needs +{min_improvement:.0%})"
 
 
-def best_run_id() -> str:
-    """The finished run with the lowest validation error (parent tuning runs have no rmse_val, so they're skipped)."""
+def best_run_id(meta: dict) -> str:
+    """The finished run with the lowest validation error, among runs trained on the CURRENT data.
+
+    Validation scores are only comparable if they were measured on the same month: a run trained
+    on older months was scored on a different validation month. So we only look at runs with the
+    same train/val months and the same DVC data version as data/processed/metadata.json.
+    (Parent tuning runs have no rmse_val, so they're skipped too.)
+    """
+    filters = ["metrics.rmse_val > 0", "attributes.status = 'FINISHED'"]
+    for key in ["train_month", "val_month", "raw_version"]:
+        filters.append(f"params.data_{key} = '{meta.get(key, 'unknown')}'")
     runs = mlflow.search_runs(
         experiment_names=[EXPERIMENT],
-        filter_string="metrics.rmse_val > 0 and attributes.status = 'FINISHED'",
+        filter_string=" and ".join(filters),
         order_by=["metrics.rmse_val ASC"],
         max_results=1,
     )
     if runs.empty:
-        raise SystemExit("No finished runs found. Train first: python -m src.train")
+        raise SystemExit(
+            f"No finished runs trained on the current data (train {meta.get('train_month')}, "
+            f"val {meta.get('val_month')}). Train first: python -m src.train  or  python -m src.tune"
+        )
     return runs.iloc[0]["run_id"]
 
 
@@ -104,12 +116,13 @@ def main() -> None:
     mlflow.set_tracking_uri(TRACKING_URI)
     client = MlflowClient()
     test = load_split("test")
-    test_month = load_metadata().get("test_month", "unknown")
+    meta = load_metadata()
+    test_month = meta.get("test_month", "unknown")
     # Baseline: always predict the average TRAINING trip time (no model at all)
     baseline = root_mean_squared_error(test[TARGET], np.full(len(test), load_split("train")[TARGET].mean()))
     print(f"Scoring on the test month {test_month} ({len(test):,} trips). Baseline RMSE {baseline:.3f}")
 
-    run_id = args.run_id or best_run_id()
+    run_id = args.run_id or best_run_id(meta)
     challenger_uri = model_uri_for_run(run_id)
     challenger_rmse = score(challenger_uri, test)
     val_rmse = mlflow.get_run(run_id).data.metrics.get("rmse_val", float("nan"))

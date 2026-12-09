@@ -4,3 +4,6 @@
 ['remote "storage"']
     url = s3://dvc
     endpointurl = http://localhost:9000
+['remote "docker"']
+    url = s3://dvc
+    endpointurl = http://rustfs:9000

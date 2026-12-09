@@ -28,8 +28,20 @@ Needs Python 3.12 and Docker. Start the services first:
 
 ```bash
 cp .env.example .env     # then set your own STORAGE_SECRET_KEY (Windows: Copy-Item .env.example .env)
-docker compose up -d     # RustFS (S3) at :9000, console :9001 · MLflow at http://localhost:5000
+docker compose up -d     # RustFS (S3) :9000/:9001 · MLflow http://localhost:5000 · Airflow http://localhost:8080
 ```
+
+### Run the whole pipeline with Airflow
+
+Open http://localhost:8080 → DAG **taxi_training** → **Trigger** (choose a test month and number of trials):
+
+```
+plan_months → download → validate → version_data → prepare → tune → register
+```
+
+A failed step stops everything after it (e.g. bad data never reaches training).
+From a terminal instead: `docker compose exec airflow airflow dags trigger taxi_training`.
+Airflow needs ~1.2 GB of Docker memory on top of MLflow and RustFS.
 
 Data is versioned with DVC; the files live in the `dvc` bucket, Git only stores `data/raw.dvc`:
 
@@ -43,7 +55,7 @@ dvc add data/raw && dvc push   # after downloading new months: new data version
 Linux / macOS:
 
 ```bash
-make setup     # create venv + install packages
+make setup     # create venv + install packages (requirements-dev.txt = pipeline + notebooks + tests)
 make data      # download data into data/raw/
 make check     # sanity check the data
 make validate  # data quality gate: exit code 1 if a month looks broken
@@ -80,11 +92,13 @@ taxi-mlops/
 │   └── processed/
 ├── notebooks/        # exploration only
 ├── src/              # production code
-├── pipelines/        # Airflow DAGs (Phase 3)
+├── pipelines/        # Airflow DAGs: taxi_training.py
 ├── serving/          # FastAPI app (Phase 4)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
 ├── infra/            # k8s, Terraform (Phase 5)
 ├── tests/
-├── docker/           # custom images (mlflow = official + boto3)
-└── docker-compose.yml  # local services: RustFS (S3), MLflow (more added in later phases)
+├── docker/           # custom images: mlflow (+ boto3), airflow (+ our ML packages in /opt/ml-venv)
+├── requirements.txt      # pipeline packages, exact versions (laptop AND Airflow image)
+├── requirements-dev.txt  # + notebooks and tests (laptop only)
+└── docker-compose.yml  # local services: RustFS (S3), MLflow, Airflow
 ```

@@ -16,7 +16,7 @@ switch ($Task) {
     'setup' {
         py -3.12 -m venv .venv
         & $py -m pip install --upgrade pip
-        & $py -m pip install -r requirements.txt
+        & $py -m pip install -r requirements-dev.txt
     }
     'data'     { & $py src/download_data.py @Rest }
     'check'    { & $py src/check_data.py }
