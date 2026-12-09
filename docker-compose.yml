@@ -1,28 +1,84 @@
 # Local MLOps services. Start: docker compose up -d   Stop: docker compose down
-# Phase 2: MLflow. Later phases add MinIO, Airflow, Prometheus, Grafana here.
+# Credentials come from .env (copy .env.example to .env first).
+#
+#   rustfs        S3-compatible storage (stands in for AWS S3). Buckets: mlflow (models), dvc (data)
+#   storage-init  one-shot job: creates the buckets with Amazon's own aws CLI, then exits
+#   mlflow        tracking server + model registry; model files go to s3://mlflow
+#
+# Later phases add Airflow, Prometheus, Grafana here.
 
 services:
+  rustfs:
+    # MinIO's free edition was discontinued in 2025; RustFS is a drop-in replacement
+    # (same S3 API, same ports). Our code only speaks S3, so swapping is one line.
+    image: rustfs/rustfs:1.0.7
+    container_name: rustfs
+    ports:
+      - "9000:9000" # S3 API (what DVC, MLflow and boto3 talk to)
+      - "9001:9001" # web console: http://localhost:9001
+    environment:
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?set it in .env}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY:?set it in .env}
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+    volumes:
+      - rustfs-data:/data # the stored files survive container restarts
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  storage-init:
+    image: amazon/aws-cli:2.43.5
+    container_name: storage-init
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs:9000 # talk to RustFS instead of real AWS
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for b in mlflow dvc; do
+          aws s3api head-bucket --bucket $$b 2>/dev/null && echo "bucket $$b exists" || aws s3 mb s3://$$b
+        done
+    restart: "no"
+
   mlflow:
-    # Same version as the mlflow client in requirements.txt: keep them equal.
-    image: ghcr.io/mlflow/mlflow:v3.18.0
+    build: docker/mlflow # official image + boto3 (see docker/mlflow/Dockerfile)
+    image: taxi-mlops/mlflow:3.18.0
     container_name: mlflow
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
     ports:
       - "5000:5000" # UI + API at http://localhost:5000
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
     command: >
       mlflow server
       --host 0.0.0.0
       --port 5000
       --workers 2
       --backend-store-uri sqlite:////mlflow/mlflow.db
-      --artifacts-destination /mlflow/artifacts
+      --artifacts-destination s3://mlflow
       --serve-artifacts
     # backend store   = database of runs: parameters, metrics, tags (SQLite file here, Postgres in a company)
-    # artifacts       = files: the saved models, charts (a folder here, S3/MinIO later)
-    # serve-artifacts = clients upload model files THROUGH the server, so they never need direct disk/S3 access
+    # artifacts       = files: the saved models -> s3://mlflow in RustFS (real S3 in the cloud)
+    # serve-artifacts = clients upload model files THROUGH the server, so they never need S3 credentials
     # workers 2       = request-handling processes (default 4). Fewer = less memory on a laptop;
     #                   with 4, a worker died mid-request during tuning and dropped the connection.
     volumes:
-      - mlflow-data:/mlflow # keeps runs and models when the container is restarted or recreated
+      - mlflow-data:/mlflow # the SQLite database (and, before Phase 3, the model files)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
       interval: 10s
@@ -32,3 +88,4 @@ services:
 
 volumes:
   mlflow-data:
+  rustfs-data:

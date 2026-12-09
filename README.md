@@ -8,7 +8,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 0 — Setup and data download
 - [x] Phase 1 — Model (EDA, features, baseline, XGBoost)
 - [x] Phase 2 — Experiment tracking (MLflow): tracking, Optuna tuning, model registry
-- [ ] Phase 3 — Pipelines + data versioning (Airflow, DVC)
+- [ ] Phase 3 — Pipelines + data versioning (Airflow, DVC) — *in progress: DVC + S3 storage done*
 - [ ] Phase 4 — Serving (FastAPI, Docker)
 - [ ] Phase 5 — CI/CD + Kubernetes
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
@@ -27,7 +27,17 @@ NYC TLC Trip Record Data — https://www.nyc.gov/site/tlc/about/tlc-trip-record-
 Needs Python 3.12 and Docker. Start the services first:
 
 ```bash
-docker compose up -d     # MLflow at http://localhost:5000
+cp .env.example .env     # then set your own STORAGE_SECRET_KEY (Windows: Copy-Item .env.example .env)
+docker compose up -d     # RustFS (S3) at :9000, console :9001 · MLflow at http://localhost:5000
+```
+
+Data is versioned with DVC; the files live in the `dvc` bucket, Git only stores `data/raw.dvc`:
+
+```bash
+dvc remote modify --local storage access_key_id <STORAGE_ACCESS_KEY from .env>
+dvc remote modify --local storage secret_access_key <STORAGE_SECRET_KEY from .env>
+dvc pull                 # download data/raw (instead of make data)
+dvc add data/raw && dvc push   # after downloading new months: new data version
 ```
 
 Linux / macOS:
@@ -63,7 +73,8 @@ Windows (PowerShell):
 ```
 taxi-mlops/
 ├── data/
-│   ├── raw/          # downloaded parquet files (not in Git)
+│   ├── raw/          # downloaded parquet files (DVC-tracked, not in Git)
+│   ├── raw.dvc       # DVC pointer file: the data version Git stores
 │   └── processed/
 ├── notebooks/        # exploration only
 ├── src/              # production code
@@ -72,5 +83,6 @@ taxi-mlops/
 ├── monitoring/       # Evidently, Grafana (Phase 6)
 ├── infra/            # k8s, Terraform (Phase 5)
 ├── tests/
-└── docker-compose.yml  # local services: MLflow (more added in later phases)
+├── docker/           # custom images (mlflow = official + boto3)
+└── docker-compose.yml  # local services: RustFS (S3), MLflow (more added in later phases)
 ```

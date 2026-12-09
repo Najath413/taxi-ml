@@ -13,13 +13,17 @@ Writes data/processed/train.parquet and data/processed/val.parquet
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW_DIR = ROOT / "data" / "raw"
+RAW_DVC_FILE = ROOT / "data" / "raw.dvc"  # DVC's pointer file for data/raw
 PROCESSED_DIR = ROOT / "data" / "processed"
+METADATA_FILE = PROCESSED_DIR / "metadata.json"  # which data the processed files came from
 
 # Model inputs (X) and output (y). train.py and, later, the API import these,
 # so every part of the project agrees on the same feature names.
@@ -32,6 +36,18 @@ TARGET = "duration"
 MIN_DURATION_MIN = 1
 MAX_DURATION_MIN = 60
 MAX_DISTANCE_MILES = 50
+
+
+def raw_data_version(dvc_file: Path = RAW_DVC_FILE) -> str:
+    """The DVC fingerprint (md5) of data/raw, e.g. '560218b8...'. Changes if any raw file changes.
+
+    It's read from data/raw.dvc, the small pointer file Git stores. Note: it describes the data
+    as of the last `dvc add data/raw`; run that again after downloading new months.
+    """
+    if not dvc_file.exists():
+        return "untracked"
+    outs = yaml.safe_load(dvc_file.read_text())["outs"][0]
+    return outs["md5"].removesuffix(".dir")
 
 
 def read_month(taxi: str, month: str) -> pd.DataFrame:
@@ -108,6 +124,16 @@ def main() -> None:
         out = PROCESSED_DIR / f"{split}.parquet"
         df.to_parquet(out, index=False)
         print(f"  -> {out.relative_to(ROOT)}")
+
+    # Lineage: remember which data these files came from; train.py logs it to MLflow
+    metadata = {
+        "taxi": args.taxi,
+        "train_month": args.train_month,
+        "val_month": args.val_month,
+        "raw_version": raw_data_version(),
+    }
+    METADATA_FILE.write_text(json.dumps(metadata, indent=2))
+    print(f"  -> {METADATA_FILE.relative_to(ROOT)}  (raw data version {metadata['raw_version'][:8]})")
 
 
 if __name__ == "__main__":
