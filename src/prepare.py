@@ -3,11 +3,16 @@
 The rules here come from notebooks/01_explore.ipynb.
 
 Usage (from the project folder):
-    python -m src.prepare                                        # train 2025-01, validate 2025-02
-    python -m src.prepare --train-month 2025-02 --val-month 2025-03
+    python -m src.prepare                    # train 2025-01, validate 2025-02, test 2025-03
+    python -m src.prepare --train-month 2025-02 --val-month 2025-03 --test-month 2025-04
 
 Reads  data/raw/<taxi>_tripdata_<month>.parquet
-Writes data/processed/train.parquet and data/processed/val.parquet
+Writes data/processed/train.parquet, val.parquet, test.parquet and metadata.json
+
+Three months, three jobs (time order, like real life: learn from the past, predict the future):
+    train  the model learns from it
+    val    used to COMPARE settings while tuning, so tuning slowly "fits" to it
+    test   touched only by src.register, for the final, honest score
 """
 
 from __future__ import annotations
@@ -116,10 +121,12 @@ def main() -> None:
     parser.add_argument("--taxi", default="green", choices=["green", "yellow"])
     parser.add_argument("--train-month", default="2025-01")
     parser.add_argument("--val-month", default="2025-02")
+    parser.add_argument("--test-month", default="2025-03")
     args = parser.parse_args()
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-    for split, month in [("train", args.train_month), ("val", args.val_month)]:
+    splits = [("train", args.train_month), ("val", args.val_month), ("test", args.test_month)]
+    for split, month in splits:
         df = prepare_month(args.taxi, month)
         out = PROCESSED_DIR / f"{split}.parquet"
         df.to_parquet(out, index=False)
@@ -130,6 +137,7 @@ def main() -> None:
         "taxi": args.taxi,
         "train_month": args.train_month,
         "val_month": args.val_month,
+        "test_month": args.test_month,
         "raw_version": raw_data_version(),
     }
     METADATA_FILE.write_text(json.dumps(metadata, indent=2))

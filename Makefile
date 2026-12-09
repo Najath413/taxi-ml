@@ -1,4 +1,4 @@
-.PHONY: setup data check prepare train tune register test notebook
+.PHONY: setup data check validate prepare train tune register test notebook
 
 setup:
 	python3 -m venv .venv
@@ -10,6 +10,9 @@ data:
 
 check:
 	.venv/bin/python src/check_data.py
+
+validate:
+	.venv/bin/python -m src.validate
 
 prepare:
 	.venv/bin/python -m src.prepare

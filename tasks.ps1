@@ -1,8 +1,8 @@
 # Windows equivalent of the Makefile.
-# Usage:  .\tasks.ps1 setup | data | check | prepare | train | tune | register | test | notebook
+# Usage:  .\tasks.ps1 setup | data | check | validate | prepare | train | tune | register | test | notebook
 # Extra options go to the script, e.g.:  .\tasks.ps1 train --model linreg
 param(
-    [Parameter(Mandatory)][ValidateSet('setup', 'data', 'check', 'prepare', 'train', 'tune', 'register', 'test', 'notebook')][string]$Task,
+    [Parameter(Mandatory)][ValidateSet('setup', 'data', 'check', 'validate', 'prepare', 'train', 'tune', 'register', 'test', 'notebook')][string]$Task,
     [Parameter(ValueFromRemainingArguments)][string[]]$Rest
 )
 
@@ -20,6 +20,7 @@ switch ($Task) {
     }
     'data'     { & $py src/download_data.py @Rest }
     'check'    { & $py src/check_data.py }
+    'validate' { & $py -m src.validate @Rest }
     'prepare'  { & $py -m src.prepare @Rest }
     'train'    { & $py -m src.train @Rest }
     'tune'     { & $py -m src.tune @Rest }
