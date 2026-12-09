@@ -8,7 +8,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 0 — Setup and data download
 - [x] Phase 1 — Model (EDA, features, baseline, XGBoost)
 - [x] Phase 2 — Experiment tracking (MLflow): tracking, Optuna tuning, model registry
-- [ ] Phase 3 — Pipelines + data versioning (Airflow, DVC) — *in progress: DVC + S3 storage, data validation, test month + promotion rule done; Airflow next*
+- [x] Phase 3 — Pipelines + data versioning: DVC + S3 storage (RustFS), data validation, test month + promotion rule, Airflow DAG
 - [ ] Phase 4 — Serving (FastAPI, Docker)
 - [ ] Phase 5 — CI/CD + Kubernetes
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
