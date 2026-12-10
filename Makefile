@@ -1,4 +1,4 @@
-.PHONY: setup data check validate prepare train tune register test notebook
+.PHONY: setup data check validate prepare train tune register serve test notebook
 
 setup:
 	python3 -m venv .venv
@@ -25,6 +25,10 @@ tune:
 
 register:
 	.venv/bin/python -m src.register
+
+# API on the laptop (port 8001; the Docker API uses 8000)
+serve:
+	.venv/bin/uvicorn serving.app:app --reload --port 8001
 
 test:
 	.venv/bin/python -m pytest -q

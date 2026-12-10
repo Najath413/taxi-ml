@@ -1,5 +1,11 @@
-# Files Docker may use when building from the project folder (docker/airflow/Dockerfile).
-# Only requirements.txt is needed: the code and data are mounted at run time instead,
-# so .venv, data, .env and .git never get copied into an image.
+# What Docker may use when building from the project folder.
+# Start from "nothing", then allow only what the Dockerfiles COPY:
+#   docker/airflow/Dockerfile  -> requirements.txt   (code is mounted at run time)
+#   docker/api/Dockerfile      -> requirements-serving.txt, src/, serving/
+# So .venv, data, notebooks, .env (secrets) and .git never get into an image.
 *
 !requirements.txt
+!requirements-serving.txt
+!src/
+!serving/
+**/__pycache__

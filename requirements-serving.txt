@@ -1,0 +1,13 @@
+# What the prediction API needs (installed in docker/api/Dockerfile).
+# Smaller than requirements.txt: the API only LOADS a model and predicts. No training, tuning,
+# DVC or MLflow server. A smaller image downloads and starts faster (matters on Kubernetes).
+# The ML versions match requirements.txt, so the model behaves exactly as it did in training.
+fastapi==0.165.2       # the web framework
+uvicorn==0.56.0        # the web server that runs it
+mlflow-skinny==3.18.0  # MLflow CLIENT only (load models from the registry), without the server parts
+pandas==3.1.2
+numpy==2.5.5
+scikit-learn==1.9.1
+xgboost-cpu==3.4.1     # the same xgboost, without the GPU libraries (~300 MB smaller)
+skops==0.16.0          # file format of the saved pipeline
+pyyaml==6.0.4          # imported by src.prepare

@@ -9,7 +9,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 1 — Model (EDA, features, baseline, XGBoost)
 - [x] Phase 2 — Experiment tracking (MLflow): tracking, Optuna tuning, model registry
 - [x] Phase 3 — Pipelines + data versioning: DVC + S3 storage (RustFS), data validation, test month + promotion rule, Airflow DAG
-- [ ] Phase 4 — Serving (FastAPI, Docker)
+- [x] Phase 4 — Serving: FastAPI prediction API in Docker, loads the @production model from MLflow
 - [ ] Phase 5 — CI/CD + Kubernetes
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
 - [ ] Phase 7 — Polish
@@ -28,8 +28,23 @@ Needs Python 3.12 and Docker. Start the services first:
 
 ```bash
 cp .env.example .env     # then set your own STORAGE_SECRET_KEY (Windows: Copy-Item .env.example .env)
-docker compose up -d     # RustFS (S3) :9000/:9001 · MLflow http://localhost:5000 · Airflow http://localhost:8080
+docker compose up -d     # RustFS (S3) :9000/:9001 · MLflow :5000 · Airflow :8080 · API :8000
 ```
+
+### Get a prediction
+
+The API serves `models:/taxi-duration@production`. Interactive docs: http://localhost:8000/docs
+
+```bash
+curl -X POST http://localhost:8000/predict -H "Content-Type: application/json" \
+  -d '{"PULocationID": 74, "DOLocationID": 75, "trip_distance": 1.8, "pickup_datetime": "2025-03-04T08:15:00"}'
+# {"duration_minutes": 13.46, "model_name": "taxi-duration", "model_version": "4", "run_id": "c85ea613..."}
+```
+
+PowerShell: `Invoke-RestMethod -Method Post http://localhost:8000/predict -ContentType application/json -Body '{"PULocationID": 74, "DOLocationID": 75, "trip_distance": 1.8, "pickup_datetime": "2025-03-04T08:15:00"}'`
+
+Other endpoints: `GET /health`, `GET /model` (which version is serving), `POST /reload` (load the
+current @production again after a promotion). Bad input (zone outside 1-265, distance ≤ 0 or > 50) → HTTP 422.
 
 ### Run the whole pipeline with Airflow
 
@@ -63,6 +78,7 @@ make prepare   # clean + build features -> data/processed/ (train Jan, val Feb, 
 make train     # train XGBoost, log the run (params, metrics, model) to MLflow
 make tune      # Optuna (TPE): 20 XGBoost settings, each logged to MLflow
 make register  # best run vs @production on the TEST month; promote only if >=1% better
+make serve     # API on the laptop at :8001, restarts on code changes
 make test      # run the tests
 make notebook  # open JupyterLab
 ```
@@ -78,6 +94,7 @@ Windows (PowerShell):
 .\tasks.ps1 train                  # or: .\tasks.ps1 train --model linreg --max-depth 8
 .\tasks.ps1 tune                   # or: .\tasks.ps1 tune --trials 40   /   --sampler random
 .\tasks.ps1 register               # or: .\tasks.ps1 register --run-id <id> --min-improvement 0.02
+.\tasks.ps1 serve                  # API on the laptop at :8001, restarts on code changes
 .\tasks.ps1 test
 .\tasks.ps1 notebook
 ```
@@ -93,12 +110,13 @@ taxi-mlops/
 ├── notebooks/        # exploration only
 ├── src/              # production code
 ├── pipelines/        # Airflow DAGs: taxi_training.py
-├── serving/          # FastAPI app (Phase 4)
+├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
 ├── infra/            # k8s, Terraform (Phase 5)
 ├── tests/
-├── docker/           # custom images: mlflow (+ boto3), airflow (+ our ML packages in /opt/ml-venv)
-├── requirements.txt      # pipeline packages, exact versions (laptop AND Airflow image)
-├── requirements-dev.txt  # + notebooks and tests (laptop only)
-└── docker-compose.yml  # local services: RustFS (S3), MLflow, Airflow
+├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
+├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)
+├── requirements-serving.txt  # the API's smaller set (API image)
+├── requirements-dev.txt      # + notebooks, tests, API (laptop only)
+└── docker-compose.yml  # local services: RustFS (S3), MLflow, Airflow, API
 ```
