@@ -5,6 +5,7 @@
 #   storage-init  one-shot job: creates the buckets with Amazon's own aws CLI, then exits
 #   mlflow        tracking server + model registry; model files go to s3://mlflow
 #   airflow       runs the training pipeline (pipelines/taxi_training.py); UI at http://localhost:8080
+#   api           prediction API serving models:/taxi-duration@production; http://localhost:8000/docs
 #
 # Later phases add Prometheus, Grafana here.
 
@@ -135,6 +136,29 @@ services:
       timeout: 10s
       retries: 20 # first start takes a while: it creates its database
     restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+    image: taxi-mlops/api:1.0
+    container_name: api
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    ports:
+      - "8000:8000" # http://localhost:8000/docs
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000 # model files come THROUGH MLflow: no S3 keys needed here
+      MODEL_NAME: taxi-duration
+      MODEL_ALIAS: production
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s # loading the model takes a little while at startup
+    restart: unless-stopped # if loading fails (MLflow not ready), the app exits and Docker retries
 
 volumes:
   mlflow-data:
