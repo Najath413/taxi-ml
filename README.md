@@ -11,6 +11,8 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 3 — Pipelines + data versioning: DVC + S3 storage (RustFS), data validation, test month + promotion rule, Airflow DAG
 - [x] Phase 4 — Serving: FastAPI prediction API in Docker, loads the @production model from MLflow
 - [ ] Phase 5 — CI/CD + Kubernetes
+  - [x] CI/CD: GitHub Actions runs lint + tests + an API image build on every PR; after a merge to main it publishes the image to ghcr.io
+  - [ ] Kubernetes
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
 - [ ] Phase 7 — Polish
 
@@ -79,6 +81,7 @@ make train     # train XGBoost, log the run (params, metrics, model) to MLflow
 make tune      # Optuna (TPE): 20 XGBoost settings, each logged to MLflow
 make register  # best run vs @production on the TEST month; promote only if >=1% better
 make serve     # API on the laptop at :8001, restarts on code changes
+make lint      # code checker (ruff), the same check CI runs
 make test      # run the tests
 make notebook  # open JupyterLab
 ```
@@ -95,9 +98,22 @@ Windows (PowerShell):
 .\tasks.ps1 tune                   # or: .\tasks.ps1 tune --trials 40   /   --sampler random
 .\tasks.ps1 register               # or: .\tasks.ps1 register --run-id <id> --min-improvement 0.02
 .\tasks.ps1 serve                  # API on the laptop at :8001, restarts on code changes
+.\tasks.ps1 lint                   # code checker (ruff), the same check CI runs
 .\tasks.ps1 test
 .\tasks.ps1 notebook
 ```
+
+### CI/CD (GitHub Actions)
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) runs on every pull request and every push to `main`,
+on a fresh Linux machine:
+
+1. **Lint and test**: install `requirements-dev.txt`, `ruff check .`, `pytest`
+2. **Build the API image** from `docker/api/Dockerfile` and smoke test it (imports work, not running as root)
+3. **Publish** (only after a merge to `main`): push the image to `ghcr.io/najath413/taxi-ml/api`,
+   tagged with the commit id and `latest`
+
+Run `lint` and `test` before pushing to catch problems before CI does.
 
 ## Project structure
 
@@ -117,6 +133,8 @@ taxi-mlops/
 ├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
 ├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)
 ├── requirements-serving.txt  # the API's smaller set (API image)
-├── requirements-dev.txt      # + notebooks, tests, API (laptop only)
+├── requirements-dev.txt      # + notebooks, tests, lint, API (laptop and CI)
+├── pyproject.toml            # tool settings: pytest, ruff
+├── .github/workflows/ci.yml  # CI/CD: lint, test, build and publish the API image
 └── docker-compose.yml  # local services: RustFS (S3), MLflow, Airflow, API
 ```

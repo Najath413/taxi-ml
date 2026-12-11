@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 MODEL_NAME = os.getenv("MODEL_NAME", "taxi-duration")
@@ -21,7 +21,7 @@ class LoadedModel:
     alias: str
     version: str
     run_id: str
-    loaded_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    loaded_at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 def load_production_model() -> LoadedModel:

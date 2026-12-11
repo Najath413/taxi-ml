@@ -1,8 +1,8 @@
 # Windows equivalent of the Makefile.
-# Usage:  .\tasks.ps1 setup | data | check | validate | prepare | train | tune | register | serve | test | notebook
+# Usage:  .\tasks.ps1 setup | data | check | validate | prepare | train | tune | register | serve | lint | test | notebook
 # Extra options go to the script, e.g.:  .\tasks.ps1 train --model linreg
 param(
-    [Parameter(Mandatory)][ValidateSet('setup', 'data', 'check', 'validate', 'prepare', 'train', 'tune', 'register', 'serve', 'test', 'notebook')][string]$Task,
+    [Parameter(Mandatory)][ValidateSet('setup', 'data', 'check', 'validate', 'prepare', 'train', 'tune', 'register', 'serve', 'lint', 'test', 'notebook')][string]$Task,
     [Parameter(ValueFromRemainingArguments)][string[]]$Rest
 )
 
@@ -27,6 +27,8 @@ switch ($Task) {
     'register' { & $py -m src.register @Rest }
     # API on the laptop, restarting on every code change. Port 8001: the Docker API uses 8000.
     'serve'    { & $py -m uvicorn serving.app:app --reload --port 8001 @Rest }
+    # The same two checks CI runs on every push (.github/workflows/ci.yml)
+    'lint'     { & $py -m ruff check . @Rest }
     'test'     { & $py -m pytest -q @Rest }
     'notebook' { & .\.venv\Scripts\jupyter.exe lab }
 }

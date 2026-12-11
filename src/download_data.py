@@ -24,8 +24,7 @@ def download(url: str, dest: Path) -> None:
         r.raise_for_status()
         tmp = dest.with_suffix(dest.suffix + ".part")
         with open(tmp, "wb") as f:
-            for chunk in r.iter_content(chunk_size=1024 * 1024):
-                f.write(chunk)
+            f.writelines(r.iter_content(chunk_size=1024 * 1024))
         tmp.rename(dest)
     print(f"[done] {dest.name} ({dest.stat().st_size / 1e6:.1f} MB)")
 

@@ -1,0 +1,107 @@
+# CI/CD for the project. GitHub reads every file in .github/workflows/ and runs it when its
+# "on:" events happen. Each job runs on a brand-new Linux computer ("runner") that GitHub
+# creates for the job and throws away afterwards: nothing from your laptop is there, so a
+# green run proves the project works from a clean checkout, not just "on my machine".
+#
+#   pull request / push to main          push to main only (= after a merge)
+#   ┌──────────────┐   ┌──────────────────┐   ┌───────────────────────────────┐
+#   │ lint + test  │──►│ build API image  │──►│ push image to ghcr.io (CD)    │
+#   └──────────────┘   │ + smoke test     │   │ tagged with the commit id     │
+#                      └──────────────────┘   └───────────────────────────────┘
+name: CI
+
+on:
+  pull_request:          # every PR: the result shows as a check (green tick / red X) on the PR
+  push:
+    branches: [main]     # after a merge: run again on the merged code, then publish the image
+  workflow_dispatch:     # adds a "Run workflow" button in the Actions tab
+
+# A new push to the same PR cancels the run still going for the old commit: no wasted minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: by default the workflow's automatic token can only READ the code.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20          # a stuck job is stopped instead of burning minutes
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"          # same as the Docker images
+          cache: pip                       # keep downloaded packages between runs: faster installs
+          cache-dependency-path: requirements*.txt   # the cache is renewed when these files change
+
+      - name: Install packages (the same pinned versions as the laptop)
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check --output-format=github .   # "github" format: problems appear on the PR's code lines
+
+      - name: Test (pytest)
+        run: pytest -q
+
+  build-api:
+    name: Build and check the API image
+    needs: test                  # only if lint and tests passed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write            # allowed to push images to ghcr.io (used only on main, below)
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      # Image names on ghcr.io must be lowercase; the repository name has a capital N.
+      - name: Choose the image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/api" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx (Docker's builder, needed for the layer cache below)
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build the image (docker/api/Dockerfile)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/api/Dockerfile
+          load: true             # keep the image on this runner so the next steps can run it
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha   # reuse unchanged layers from earlier runs (the slow pip layer)
+          cache-to: type=gha,mode=max
+
+      # A smoke test: quick checks that the image is not broken. The real API needs MLflow and
+      # a registered model, which CI doesn't have; the API's logic is covered by tests/test_api.py.
+      - name: Smoke test the image
+        run: |
+          docker run --rm --entrypoint python "$IMAGE:$GITHUB_SHA" -c \
+            "import serving.app, mlflow, xgboost; print('imports ok: mlflow', mlflow.__version__, 'xgboost', xgboost.__version__)"
+          user=$(docker run --rm --entrypoint id "$IMAGE:$GITHUB_SHA" -u)
+          echo "runs as user id $user"
+          test "$user" != "0" || { echo "::error::the image runs as root"; exit 1; }
+          docker image ls "$IMAGE"
+
+      # CD (continuous delivery): only for code that reached main. The image is published under
+      # two tags: the exact commit id (never changes, so a deploy can name it) and "latest".
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}   # automatic, short-lived token; no secret to manage
+
+      - name: Push the image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: docker push --all-tags "$IMAGE"
