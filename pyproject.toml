@@ -1,0 +1,17 @@
+# Settings for the project's tools. Each tool finds this file by itself; the same settings apply
+# on the laptop and in CI (.github/workflows/ci.yml), so both give the same results.
+
+[tool.pytest.ini_options]
+pythonpath = ["."]   # lets the tests import src/ and serving/ with plain `pytest`
+testpaths = ["tests"]
+
+[tool.ruff]
+# ruff: a fast checker ("linter") that flags likely bugs and outdated or unclear code.
+# Its version is pinned in requirements-dev.txt: a newer ruff can add rules, and the checks
+# should only change when we decide to upgrade.
+line-length = 120
+target-version = "py312"
+extend-exclude = ["notebooks"]   # exploration notebooks: not production code
+
+[tool.ruff.lint]
+extend-select = ["B"]   # bugbear: common bug patterns (mutable default arguments, loop variable traps, ...)

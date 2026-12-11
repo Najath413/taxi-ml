@@ -23,8 +23,8 @@ def main() -> None:
         print(f"rows: {len(df):,}   columns: {len(df.columns)}")
 
         # pickup/dropoff column names differ: lpep_* (green) vs tpep_* (yellow)
-        pickup = [c for c in df.columns if c.endswith("pickup_datetime")][0]
-        dropoff = [c for c in df.columns if c.endswith("dropoff_datetime")][0]
+        pickup = next(c for c in df.columns if c.endswith("pickup_datetime"))
+        dropoff = next(c for c in df.columns if c.endswith("dropoff_datetime"))
         duration = (df[dropoff] - df[pickup]).dt.total_seconds() / 60
 
         print(f"duration (min): mean={duration.mean():.1f}  "
