@@ -72,8 +72,8 @@ jobs:
 
       - name: Validate the manifests on the cluster's API server
         run: |
-          kubectl apply -f infra/k8s/namespace.yaml   # a dry run can't put objects in a namespace that doesn't exist
-          kubectl apply -k infra/k8s --dry-run=server
+          kubectl apply -f infra/k8s/base/namespace.yaml   # a dry run can't put objects in a namespace that doesn't exist
+          for env in infra/k8s/overlays/*/; do echo "--- $env"; kubectl apply -k "$env" --dry-run=server; done
           kubectl get nodes
 
   build-api:

@@ -1,0 +1,13 @@
+# Settings for the API, kept OUT of the image: the same image runs anywhere, and each place
+# gets its own values. Like `environment:` in docker-compose.yml.
+# Passwords would go in a Secret instead; the API needs none (it gets model files through MLflow).
+#
+# Here: the settings that are the same everywhere. Each overlay adds MLFLOW_TRACKING_URI,
+# because MLflow lives somewhere else in every environment.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taxi-api-config
+data:
+  MODEL_NAME: taxi-duration
+  MODEL_ALIAS: production

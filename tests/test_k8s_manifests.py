@@ -1,5 +1,8 @@
 """Rules for the Kubernetes manifests in infra/k8s/ ("policy as code").
 
+infra/k8s/base/ holds what every environment shares; infra/k8s/overlays/<env>/ changes only what
+differs (local = the laptop's kind cluster, aws = k3s on EC2). The rules below apply to all.
+
 Each rule is a lesson from running the cluster (Phase 5, part B). If a later change breaks one,
 CI fails before the change reaches main. Companies enforce similar rules with tools such as
 Kyverno or OPA Gatekeeper inside the cluster; here plain pytest reads the YAML files.
@@ -13,6 +16,7 @@ import pytest
 import yaml
 
 K8S = Path(__file__).resolve().parent.parent / "infra" / "k8s"
+OVERLAYS = sorted(p.name for p in (K8S / "overlays").iterdir() if (p / "kustomization.yaml").is_file())
 COMMIT = re.compile(r"^[0-9a-f]{40}$")  # a full git commit id, as CI tags images
 
 
@@ -39,7 +43,7 @@ def deployment_problems(dep: dict) -> list[str]:
         if "memory" not in res.get("limits", {}):
             problems.append(f"{name}: needs a memory limit (one leaking copy must not eat the node)")
         if ":" in c["image"].split("/")[-1]:
-            problems.append(f"{name}: set the image tag in kustomization.yaml, not in the Deployment")
+            problems.append(f"{name}: set the image tag in overlays/<env>/kustomization.yaml, not in the Deployment")
         for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
             if probe not in c:
                 problems.append(f"{name}: missing {probe}")
@@ -63,13 +67,13 @@ def deployment_problems(dep: dict) -> list[str]:
 
 
 def test_deployment_follows_the_rules():
-    problems = deployment_problems(load("deployment.yaml"))
+    problems = deployment_problems(load("base/deployment.yaml"))
     assert not problems, "deployment.yaml:\n  " + "\n  ".join(problems)
 
 
 def test_the_rules_can_fail():
     """A rule that can never fail protects nothing: break a copy of the Deployment on purpose."""
-    bad = copy.deepcopy(load("deployment.yaml"))
+    bad = copy.deepcopy(load("base/deployment.yaml"))
     bad["spec"]["replicas"] = 1
     container = bad["spec"]["template"]["spec"]["containers"][0]
     container["livenessProbe"]["failureThreshold"] = 2  # the setting that caused the restart storm
@@ -80,21 +84,59 @@ def test_the_rules_can_fail():
     assert "memory limit" in problems
 
 
-def test_kustomization_lists_every_manifest_and_pins_the_image_to_a_commit():
-    kust = load("kustomization.yaml")
+def overlay_objects(env: str) -> list[dict]:
+    """The patch files of one overlay (each one a partial object)."""
+    kust = load(f"overlays/{env}/kustomization.yaml")
+    return [load(f"overlays/{env}/{p['path']}") for p in kust.get("patches", [])]
+
+
+def test_there_is_a_local_overlay():
+    assert "local" in OVERLAYS
+
+
+def test_base_lists_every_manifest_and_leaves_the_version_to_the_overlays():
+    kust = load("base/kustomization.yaml")
     for name in kust["resources"]:
-        assert (K8S / name).is_file(), f"kustomization.yaml lists {name}, which does not exist"
+        assert (K8S / "base" / name).is_file(), f"base/kustomization.yaml lists {name}, which does not exist"
+    assert "images" not in kust, "the image version belongs in each overlay: environments upgrade one at a time"
+
+
+@pytest.mark.parametrize("env", OVERLAYS)
+def test_overlay_builds_on_base_and_pins_the_image_to_a_commit(env):
+    kust = load(f"overlays/{env}/kustomization.yaml")
+    assert "../../base" in kust["resources"], "every environment starts from the shared base"
+    for patch in kust.get("patches", []):
+        assert (K8S / "overlays" / env / patch["path"]).is_file(), f"missing patch {patch['path']}"
     (image,) = kust["images"]
     assert COMMIT.match(image["newTag"]), "deploy an image tagged with a commit id, never 'latest' or a branch name"
-    containers = load("deployment.yaml")["spec"]["template"]["spec"]["containers"]
-    assert image["name"] in {c["image"] for c in containers}, "kustomization images[].name must match the Deployment"
+    containers = load("base/deployment.yaml")["spec"]["template"]["spec"]["containers"]
+    assert image["name"] in {c["image"] for c in containers}, "images[].name must match the Deployment"
+
+
+@pytest.mark.parametrize("env", OVERLAYS)
+def test_overlay_does_not_weaken_the_deployment(env):
+    """Overlays change the environment-specific things, not replicas, probes or security."""
+    kinds = {obj["kind"] for obj in overlay_objects(env)}
+    assert "Deployment" not in kinds, "patch the Deployment in base/ so every environment gets the same rules"
+
+
+@pytest.mark.parametrize("env", OVERLAYS)
+def test_overlay_configmap_has_every_setting_the_api_reads(env):
+    source = (K8S.parent.parent / "serving" / "model.py").read_text(encoding="utf-8")
+    needed = set(re.findall(r'os\.getenv\("([A-Z_]+)"', source))
+    assert needed, "expected serving/model.py to read its settings with os.getenv"
+    settings = dict(load("base/configmap.yaml")["data"])
+    for obj in overlay_objects(env):
+        if obj["kind"] == "ConfigMap":
+            settings.update(obj.get("data", {}))
+    assert needed <= settings.keys(), f"{env} is missing {sorted(needed - settings.keys())}"
 
 
 def test_service_and_pdb_find_the_api_pods():
     """Objects find each other by labels: a typo would leave the Service with no Pods to send traffic to."""
-    dep = load("deployment.yaml")
+    dep = load("base/deployment.yaml")
     pod_labels = dep["spec"]["template"]["metadata"]["labels"]
-    service, pdb = load("service.yaml"), load("pdb.yaml")
+    service, pdb = load("base/service.yaml"), load("base/pdb.yaml")
     assert service["spec"]["selector"].items() <= pod_labels.items()
     assert pdb["spec"]["selector"]["matchLabels"].items() <= pod_labels.items()
     port_names = {p["name"] for c in dep["spec"]["template"]["spec"]["containers"] for p in c.get("ports", [])}
@@ -103,18 +145,12 @@ def test_service_and_pdb_find_the_api_pods():
 
 def test_pdb_still_lets_a_node_be_drained():
     """minAvailable >= replicas would block `kubectl drain` forever: no copy could ever be moved."""
-    assert load("pdb.yaml")["spec"]["minAvailable"] < load("deployment.yaml")["spec"]["replicas"]
+    assert load("base/pdb.yaml")["spec"]["minAvailable"] < load("base/deployment.yaml")["spec"]["replicas"]
 
 
-def test_configmap_has_every_setting_the_api_reads():
-    source = (K8S.parent.parent / "serving" / "model.py").read_text(encoding="utf-8")
-    needed = set(re.findall(r'os\.getenv\("([A-Z_]+)"', source))
-    assert needed, "expected serving/model.py to read its settings with os.getenv"
-    assert needed <= load("configmap.yaml")["data"].keys()
-
-
-def test_kind_cluster_matches_the_service():
-    cluster, service = load("kind-cluster.yaml"), load("service.yaml")
+def test_kind_cluster_matches_the_local_service():
+    cluster = load("kind-cluster.yaml")
+    (service,) = [o for o in overlay_objects("local") if o["kind"] == "Service"]
     images = {node["image"] for node in cluster["nodes"]}
     assert len(images) == 1 and "@sha256:" in images.pop(), "all nodes: the same node image, pinned by digest"
     (mapping,) = [m for node in cluster["nodes"] for m in node.get("extraPortMappings", [])]
@@ -122,6 +158,6 @@ def test_kind_cluster_matches_the_service():
     assert mapping["containerPort"] == service["spec"]["ports"][0]["nodePort"]
 
 
-@pytest.mark.parametrize("name", sorted(p.name for p in K8S.glob("*.yaml")))
+@pytest.mark.parametrize("name", sorted(str(p.relative_to(K8S).as_posix()) for p in K8S.rglob("*.yaml")))
 def test_every_manifest_is_valid_yaml(name):
     assert isinstance(load(name), dict)

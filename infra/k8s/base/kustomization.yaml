@@ -1,0 +1,18 @@
+# BASE: everything that is the same in every environment (laptop, AWS k3s, EKS later).
+# It is not deployed on its own: each environment has an OVERLAY in ../overlays/<env>/ that
+# takes this base and changes only what differs there (Service type, MLflow address, image tag).
+#
+#   kubectl kustomize infra/k8s/overlays/local     print what the laptop gets
+#   kubectl apply -k infra/k8s/overlays/local      deploy it
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: taxi
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: taxi-mlops

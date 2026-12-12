@@ -57,10 +57,10 @@ switch ($Task) {
         docker build -f docker/api/Dockerfile -t "$($apiImage):$sha" .
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         & $kind load docker-image "$($apiImage):$sha" --name taxi
-        if ($LASTEXITCODE -eq 0) { Write-Host "`nTo deploy it: set  newTag: $sha  in infra/k8s/kustomization.yaml, then .\tasks.ps1 deploy" }
+        if ($LASTEXITCODE -eq 0) { Write-Host "`nTo deploy it: set  newTag: $sha  in infra/k8s/overlays/local/kustomization.yaml, then .\tasks.ps1 deploy" }
     }
     'deploy' {
-        & $kubectl apply -k infra/k8s
+        & $kubectl apply -k infra/k8s/overlays/local
         if ($LASTEXITCODE -eq 0) { & $kubectl -n taxi rollout status deployment/taxi-api --timeout=600s }
     }
     'kubectl' { & $kubectl @Rest }

@@ -123,7 +123,7 @@ Run `lint` and `test` before pushing to catch problems before CI does.
 ```powershell
 .\tasks.ps1 cluster      # 3-node cluster in Docker
 .\tasks.ps1 image        # build + load the API image for this commit
-.\tasks.ps1 deploy       # apply infra/k8s, wait for 2 ready copies -> http://127.0.0.1:30080
+.\tasks.ps1 deploy       # apply infra/k8s/overlays/local, wait for 2 ready copies -> http://127.0.0.1:30080
 .\tasks.ps1 traffic      # steady requests: did anything fail?
 .\tasks.ps1 kubectl -n taxi get pods -o wide
 .\tasks.ps1 cluster-delete
@@ -144,7 +144,7 @@ taxi-mlops/
 ├── pipelines/        # Airflow DAGs: taxi_training.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
-├── infra/k8s/        # Kubernetes: kind cluster + API manifests (Phase 5); Terraform for AWS later
+├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws); kind cluster (Phase 5)
 ├── tests/
 ├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
 ├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)

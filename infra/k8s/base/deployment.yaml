@@ -51,7 +51,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: api
-          # The tag (version) is set in kustomization.yaml, not here: one place to change it.
+          # The tag (version) is set per environment in overlays/<env>/kustomization.yaml, not here.
           image: ghcr.io/najath413/taxi-ml/api
           imagePullPolicy: IfNotPresent   # use the image already on the node (kind load) if present
           ports:
