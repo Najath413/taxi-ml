@@ -1,0 +1,27 @@
+# A local Kubernetes cluster for learning and testing, run by kind ("Kubernetes IN Docker"):
+# every node is a Docker container on this laptop. Create / delete it with:
+#   kind create cluster --config infra/k8s/kind-cluster.yaml
+#   kind delete cluster --name taxi
+#
+# 3 nodes, like a small real cluster: one control plane (the "brain") and two workers (run the
+# app). Two workers let us switch one off and watch Kubernetes move the API to the other.
+#
+# The node image is pinned by version AND digest (sha256): the exact Kubernetes build, as the
+# kind v0.33.0 release notes list it. Same idea as pinning package versions.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: taxi
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    # The API's Service listens on port 30080 of every node (a "NodePort", see service.yaml).
+    # This publishes that port on the laptop, so http://localhost:30080 reaches the cluster.
+    # 127.0.0.1: only this laptop, not other devices on the network.
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 30080
+        listenAddress: 127.0.0.1
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+  - role: worker
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5

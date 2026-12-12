@@ -1,0 +1,114 @@
+# The Deployment: "keep 2 healthy copies (Pods) of the API running, at this image version".
+# Kubernetes compares this desired state with what is running, all the time, and fixes any
+# difference: a crashed Pod is replaced, a changed image is rolled out copy by copy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taxi-api
+  labels:
+    app: taxi-api
+spec:
+  replicas: 2                     # two copies: one can fail or be replaced while the other serves
+  revisionHistoryLimit: 5         # keep the last 5 versions, so `kubectl rollout undo` can go back
+  progressDeadlineSeconds: 600    # a rollout that makes no progress for 10 min is marked as failed
+  selector:
+    matchLabels:
+      app: taxi-api               # "the Pods with this label are mine"
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1                 # during an update, start at most 1 extra Pod (2 -> 3)...
+      maxUnavailable: 0           # ...and never go below 2 READY Pods: zero downtime
+  template:                       # what each Pod looks like
+    metadata:
+      labels:
+        app: taxi-api
+    spec:
+      # Spread the copies over different nodes: if one node dies, the other copy keeps serving.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: taxi-api
+      # When a node stops answering, Kubernetes waits before moving its Pods elsewhere
+      # (default 300 s, in case the node comes back). 30 s here, so we see it happen quickly.
+      tolerations:
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+      securityContext:
+        runAsNonRoot: true        # refuse to start if the image would run as root
+        runAsUser: 10001          # the "api" user created in docker/api/Dockerfile
+        seccompProfile:
+          type: RuntimeDefault    # block unusual Linux system calls
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: api
+          # The tag (version) is set in kustomization.yaml, not here: one place to change it.
+          image: ghcr.io/najath413/taxi-ml/api
+          imagePullPolicy: IfNotPresent   # use the image already on the node (kind load) if present
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: taxi-api-config
+          # requests: reserved for this Pod; the scheduler only places it on a node with this
+          # much free. We measured the API at ~300 MB. limits: the most it may use; above the
+          # memory limit the container is killed and restarted, so one broken copy can't eat the
+          # node's memory. No CPU limit: a CPU limit slows the app down even when CPU is free.
+          resources:
+            requests:
+              cpu: 100m           # 0.1 of one CPU core
+              memory: 320Mi
+            limits:
+              memory: 640Mi
+          # The three health questions (all ask GET /health, which answers only once the model
+          # is loaded: the app doesn't accept requests before its startup has finished).
+          # "finished starting?" up to 60 x 5 s = 5 min to load the model. Generous on purpose: on
+          # this laptop, when memory is short, loading took over 2 min and a 2-min limit killed
+          # the Pod in the middle of it. Users are safe either way: readiness keeps traffic away
+          # until the model is loaded.
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:         # "can you take requests now?" no -> the Service stops sending traffic
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3     # default is 1 s: under load, healthy copies answered slower than that
+            failureThreshold: 3
+          # "still alive?" Restarts the container, so it must be LENIENT: a copy that is only slow
+          # because the machine is busy would have to reload its model, adding more load, making
+          # other copies slow too: a "restart storm" (happened here with timeout 3 s / 3 failures).
+          # Now: 6 failures in a row, 10 s apart = a full minute of no answer before a restart.
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          # On shutdown, wait 5 s before stopping: the Service needs a moment to stop sending new
+          # requests here, and requests already in progress can finish. No errors during updates.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true    # the code can't be changed while running...
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp                     # ...except /tmp, where MLflow downloads the model
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}                      # an empty folder that lives as long as the Pod

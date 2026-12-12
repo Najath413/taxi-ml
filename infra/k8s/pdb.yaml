@@ -1,0 +1,13 @@
+# PodDisruptionBudget: "during planned maintenance, keep at least 1 API Pod running".
+# When an admin empties a node (kubectl drain, e.g. before an upgrade), Kubernetes moves the Pods
+# one at a time and waits until a replacement is ready. It does not protect against crashes:
+# that's what replicas and probes are for.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: taxi-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: taxi-api

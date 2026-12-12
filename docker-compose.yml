@@ -78,10 +78,12 @@ services:
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination s3://mlflow
       --serve-artifacts
-      --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000
+      --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000,host.docker.internal,host.docker.internal:5000
     # allowed-hosts   = names MLflow answers to. It rejects other Host headers (403) to block
     #                   "DNS rebinding" attacks; the default is only localhost/IPs, so containers
-    #                   calling http://mlflow:5000 (Airflow, later the API) must be listed.
+    #                   calling http://mlflow:5000 (Airflow, the API) must be listed.
+    #                   host.docker.internal: the API Pods in the kind cluster (infra/k8s), which
+    #                   run OUTSIDE this compose network and reach MLflow through the laptop.
     # backend store   = database of runs: parameters, metrics, tags (SQLite file here, Postgres in a company)
     # artifacts       = files: the saved models -> s3://mlflow in RustFS (real S3 in the cloud)
     # serve-artifacts = clients upload model files THROUGH the server, so they never need S3 credentials

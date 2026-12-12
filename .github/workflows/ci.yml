@@ -50,6 +50,32 @@ jobs:
       - name: Test (pytest)
         run: pytest -q
 
+  # The YAML rules are checked by pytest (tests/test_k8s_manifests.py). This job asks a REAL
+  # Kubernetes API server: it starts the same kind cluster as on the laptop and validates every
+  # manifest against it (--dry-run=server: checked as if applied, nothing is created).
+  k8s:
+    name: Validate Kubernetes manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Start a kind cluster from infra/k8s/kind-cluster.yaml
+        uses: helm/kind-action@v1
+        with:
+          version: v0.33.0           # same kind as the laptop
+          kubectl_version: v1.37.4   # same kubectl as the laptop
+          config: infra/k8s/kind-cluster.yaml
+          cluster_name: taxi
+          wait: 180s
+
+      - name: Validate the manifests on the cluster's API server
+        run: |
+          kubectl apply -f infra/k8s/namespace.yaml   # a dry run can't put objects in a namespace that doesn't exist
+          kubectl apply -k infra/k8s --dry-run=server
+          kubectl get nodes
+
   build-api:
     name: Build and check the API image
     needs: test                  # only if lint and tests passed

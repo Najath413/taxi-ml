@@ -10,9 +10,10 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 2 — Experiment tracking (MLflow): tracking, Optuna tuning, model registry
 - [x] Phase 3 — Pipelines + data versioning: DVC + S3 storage (RustFS), data validation, test month + promotion rule, Airflow DAG
 - [x] Phase 4 — Serving: FastAPI prediction API in Docker, loads the @production model from MLflow
-- [ ] Phase 5 — CI/CD + Kubernetes
+- [x] Phase 5 — CI/CD + Kubernetes
   - [x] CI/CD: GitHub Actions runs lint + tests + an API image build on every PR; after a merge to main it publishes the image to ghcr.io
-  - [ ] Kubernetes
+  - [x] Kubernetes: the API as 2 copies on a local 3-node kind cluster, with rolling updates, probes, rollback and a PDB; 6 failure scenarios tested ([infra/k8s/README.md](infra/k8s/README.md))
+  - [ ] Later: the same on AWS (EKS), created with Terraform
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
 - [ ] Phase 7 — Polish
 
@@ -109,11 +110,26 @@ Windows (PowerShell):
 on a fresh Linux machine:
 
 1. **Lint and test**: install `requirements-dev.txt`, `ruff check .`, `pytest`
-2. **Build the API image** from `docker/api/Dockerfile` and smoke test it (imports work, not running as root)
-3. **Publish** (only after a merge to `main`): push the image to `ghcr.io/najath413/taxi-ml/api`,
+   (including the rules for the Kubernetes manifests in `tests/test_k8s_manifests.py`)
+2. **Validate the Kubernetes manifests** on a real kind cluster (server-side dry run)
+3. **Build the API image** from `docker/api/Dockerfile` and smoke test it (imports work, not running as root)
+4. **Publish** (only after a merge to `main`): push the image to `ghcr.io/najath413/taxi-ml/api`,
    tagged with the commit id and `latest`
 
 Run `lint` and `test` before pushing to catch problems before CI does.
+
+### Kubernetes (local kind cluster)
+
+```powershell
+.\tasks.ps1 cluster      # 3-node cluster in Docker
+.\tasks.ps1 image        # build + load the API image for this commit
+.\tasks.ps1 deploy       # apply infra/k8s, wait for 2 ready copies -> http://127.0.0.1:30080
+.\tasks.ps1 traffic      # steady requests: did anything fail?
+.\tasks.ps1 kubectl -n taxi get pods -o wide
+.\tasks.ps1 cluster-delete
+```
+
+Requirements, the 6 failure scenarios and what they showed: [infra/k8s/README.md](infra/k8s/README.md).
 
 ## Project structure
 
@@ -128,7 +144,7 @@ taxi-mlops/
 ├── pipelines/        # Airflow DAGs: taxi_training.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
-├── infra/            # k8s, Terraform (Phase 5)
+├── infra/k8s/        # Kubernetes: kind cluster + API manifests (Phase 5); Terraform for AWS later
 ├── tests/
 ├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
 ├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)
