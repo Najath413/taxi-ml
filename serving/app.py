@@ -16,6 +16,7 @@ Run on the laptop (MLflow running):   uvicorn serving.app:app --port 8000
 
 from __future__ import annotations
 
+import socket
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -29,6 +30,9 @@ from src.prepare import FEATURES, MAX_DISTANCE_MILES, build_features
 from src.validate import ZONE_MAX, ZONE_MIN
 
 NYC = "America/New_York"  # the training data's timestamps are New York local time
+# Which copy of the API is answering: the container's hostname, which in Kubernetes is the Pod's
+# name. With several copies behind one address, this shows the load balancing at work.
+INSTANCE = socket.gethostname()
 
 
 class Trip(BaseModel):
@@ -79,7 +83,7 @@ def create_app(load_model: Callable[[], LoadedModel] = load_production_model) ->
 
     @app.get("/health")
     def health(request: Request) -> dict:
-        return {"status": "ok", "model_version": request.app.state.model.version}
+        return {"status": "ok", "model_version": request.app.state.model.version, "instance": INSTANCE}
 
     @app.get("/model")
     def model(request: Request) -> dict:

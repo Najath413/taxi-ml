@@ -1,0 +1,6 @@
+# A namespace is a folder inside the cluster: everything of this project lives in "taxi",
+# apart from Kubernetes' own parts (namespace kube-system). Deleting the namespace deletes all of it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taxi

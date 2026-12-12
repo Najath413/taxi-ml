@@ -1,0 +1,20 @@
+# The Service: one stable address in front of the API Pods. Pods come and go (each with a new
+# IP address); the Service always finds the current READY ones by their label and spreads the
+# requests over them (load balancing).
+#
+# Inside the cluster:   http://taxi-api.taxi   (name.namespace), port 80
+# From this laptop:     http://localhost:30080 (NodePort, published by kind-cluster.yaml)
+# In AWS this would be type LoadBalancer: AWS then creates a real load balancer in front.
+apiVersion: v1
+kind: Service
+metadata:
+  name: taxi-api
+spec:
+  type: NodePort
+  selector:
+    app: taxi-api
+  ports:
+    - name: http
+      port: 80              # the Service's own port
+      targetPort: http      # the container's port named "http" (8000)
+      nodePort: 30080       # opened on every node
