@@ -1,5 +1,7 @@
 """The prediction API, with a fake model (no MLflow needed)."""
 
+import socket
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -85,7 +87,8 @@ def test_missing_field_is_rejected(api):
 
 def test_health_and_model_info(api):
     client, _ = api
-    assert client.get("/health").json() == {"status": "ok", "model_version": "7"}
+    health = client.get("/health").json()
+    assert health == {"status": "ok", "model_version": "7", "instance": socket.gethostname()}
     info = client.get("/model").json()
     assert (info["name"], info["alias"], info["version"], info["run_id"]) == ("taxi-duration", "production", "7", "run-abc")
 
