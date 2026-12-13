@@ -27,7 +27,7 @@ AWS ap-south-1 ─ VPC 10.40.0.0/16 ─ public subnet ─ EC2 t3.medium, Ubuntu 
 | `ec2.tf` + `user_data.sh.tftpl` | The machine; at first boot installs `ecr-credential-provider` (checksum-verified) and k3s |
 | `outputs.tf` | Public IP, machine id, bucket name |
 | `kubeconfig.ps1` | Adds the cluster to kubectl as context `aws-taxi` (through SSM) |
-| `push-images.ps1` | Pushes the image versions that `overlays/aws` asks for to ECR |
+| `../push-images.ps1` | Pushes the image versions that `overlays/aws` asks for to ECR (shared with `aws-eks`) |
 | `.terraform.lock.hcl` | Exact provider versions (like a requirements file); committed |
 
 ## Use: a full session
@@ -40,7 +40,7 @@ terraform init                                     #    once: download the provi
 terraform plan '-out=k3s.tfplan'                   # 3. what WOULD change? (creates nothing)
 terraform apply k3s.tfplan                         # 4. create it (~1 min) + k3s install (~2 min)
 .\kubeconfig.ps1                                   # 5. kubectl context aws-taxi
-.\push-images.ps1                                  # 6. images -> ECR (~1.5 min)
+..\push-images.ps1 -Overlay aws                    # 6. images -> ECR (~1.5 min)
 cd ..\..\..
 kubectl --context aws-taxi apply -f infra/k8s/base/namespace.yaml
 kubectl --context aws-taxi apply -k infra/k8s/overlays/aws -l app=mlflow     # 7. MLflow first

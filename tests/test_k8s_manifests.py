@@ -1,7 +1,8 @@
 """Rules for the Kubernetes manifests in infra/k8s/ ("policy as code").
 
 infra/k8s/base/ holds what every environment shares; infra/k8s/overlays/<env>/ changes only what
-differs (local = the laptop's kind cluster, aws = k3s on EC2). The rules below apply to all.
+differs (local = the laptop's kind cluster, aws = k3s on EC2, eks = Amazon EKS). The rules below
+apply to all. infra/k8s/mlflow/ is the MLflow server that the AWS overlays run inside the cluster.
 
 Each rule is a lesson from running the cluster (Phase 5, part B). If a later change breaks one,
 CI fails before the change reaches main. Companies enforce similar rules with tools such as
@@ -90,8 +91,8 @@ def overlay_objects(env: str) -> list[dict]:
     return [load(f"overlays/{env}/{p['path']}") for p in kust.get("patches", [])]
 
 
-def test_there_is_a_local_and_an_aws_overlay():
-    assert {"local", "aws"} <= set(OVERLAYS)
+def test_there_is_an_overlay_per_environment():
+    assert {"local", "aws", "eks"} <= set(OVERLAYS)
 
 
 def test_base_lists_every_manifest_and_leaves_the_version_to_the_overlays():
@@ -156,6 +157,41 @@ def test_kind_cluster_matches_the_local_service():
     (mapping,) = [m for node in cluster["nodes"] for m in node.get("extraPortMappings", [])]
     assert mapping["listenAddress"] == "127.0.0.1", "publish the API only on this laptop"
     assert mapping["containerPort"] == service["spec"]["ports"][0]["nodePort"]
+
+
+@pytest.mark.parametrize("env", [e for e in OVERLAYS if "../../mlflow" in load(f"overlays/{e}/kustomization.yaml")["resources"]])
+def test_overlays_with_mlflow_say_which_bucket(env):
+    """MLflow reads its S3 bucket from the ConfigMap mlflow-config: without it the pod never starts."""
+    kust = load(f"overlays/{env}/kustomization.yaml")
+    configs = [
+        doc
+        for name in kust["resources"]
+        if name.endswith(".yaml")
+        for doc in yaml.safe_load_all((K8S / "overlays" / env / name).read_text(encoding="utf-8"))
+        if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "mlflow-config"
+    ]
+    assert len(configs) == 1, "add a ConfigMap mlflow-config (see overlays/aws/mlflow-storage.yaml)"
+    assert configs[0]["data"]["ARTIFACTS_DESTINATION"].startswith("s3://")
+
+
+def test_eks_pod_identity_matches_mlflow():
+    """Terraform gives the S3 role to ONE service account; MLflow must run as exactly that one."""
+    tf = (K8S.parent / "terraform" / "aws-eks" / "addons.tf").read_text(encoding="utf-8")
+    block = tf.split('resource "aws_eks_pod_identity_association" "mlflow"')[1].split("}")[0]
+    namespace = re.search(r'namespace\s*=\s*"([^"]+)"', block).group(1)
+    service_account = re.search(r'service_account\s*=\s*"([^"]+)"', block).group(1)
+    docs = list(yaml.safe_load_all((K8S / "mlflow" / "mlflow.yaml").read_text(encoding="utf-8")))
+    (dep,) = [d for d in docs if d["kind"] == "Deployment"]
+    assert dep["spec"]["template"]["spec"]["serviceAccountName"] == service_account
+    assert any(d["kind"] == "ServiceAccount" and d["metadata"]["name"] == service_account for d in docs)
+    assert load("base/namespace.yaml")["metadata"]["name"] == namespace
+
+
+def test_eks_load_balancer_is_closed_by_default():
+    """The committed file must never open the API to the whole internet (open-api.ps1 opens it to one IP)."""
+    (service,) = [o for o in overlay_objects("eks") if o["kind"] == "Service"]
+    ranges = service["spec"]["loadBalancerSourceRanges"]
+    assert ranges and all(r.startswith("10.") for r in ranges), f"not private: {ranges}"
 
 
 @pytest.mark.parametrize("name", sorted(str(p.relative_to(K8S).as_posix()) for p in K8S.rglob("*.yaml")))

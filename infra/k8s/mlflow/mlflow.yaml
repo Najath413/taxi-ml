@@ -1,26 +1,32 @@
-# MLflow server for the AWS environment (on the laptop it runs in Docker Compose instead).
-#   database of runs/models: SQLite on a disk volume of the machine (PersistentVolumeClaim)
-#   model files:             S3 bucket from Terraform, with the machine's IAM role (no keys)
+# MLflow server for the AWS environments, k3s and EKS (on the laptop it runs in Docker Compose).
+#   database of runs/models: SQLite on a disk volume (PersistentVolumeClaim)
+#   model files:             an S3 bucket from Terraform, with an IAM role (no keys). Which
+#                            bucket: the ConfigMap "mlflow-config" that each overlay adds.
 # Production would use PostgreSQL (e.g. Amazon RDS) and several copies; SQLite allows only one.
+#
+# The disk: no storageClassName, so each cluster gives its DEFAULT kind of disk:
+#   k3s: "local-path" = a folder on the machine.  EKS: "ebs-gp3" = a real EBS volume (overlays/eks).
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: mlflow-db
-  labels:
-    app: mlflow             # so `kubectl apply -l app=mlflow` can deploy MLflow on its own
 spec:
   accessModes: [ReadWriteOnce]      # one machine at a time
-  storageClassName: local-path      # k3s's built-in: a folder on the machine's disk
   resources:
     requests:
       storage: 1Gi
+---
+# The pod's identity inside Kubernetes. On EKS, Terraform ties this name (taxi/mlflow) to an
+# IAM role with S3 access ("EKS Pod Identity"), so only MLflow's pods get it. k3s ignores it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mlflow
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: mlflow
-  labels:
-    app: mlflow
 spec:
   selector:
     app: mlflow
@@ -33,8 +39,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: mlflow
-  labels:
-    app: mlflow
 spec:
   replicas: 1                       # SQLite: one writer only
   strategy:
@@ -47,10 +51,16 @@ spec:
       labels:
         app: mlflow
     spec:
+      serviceAccountName: mlflow
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        # A new EBS disk belongs to root, so user 10001 could not write the database onto it
+        # ("unable to open database file"). fsGroup: Kubernetes gives the disk to group 10001
+        # before the container starts. (k3s's folder disks were writable by anyone.)
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch   # only on first use, not on every restart
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -63,12 +73,17 @@ spec:
             - --port=5000
             - --workers=1
             - --backend-store-uri=sqlite:////mlflow/mlflow.db
-            - --artifacts-destination=s3://taxi-k3s-mlflow-486128032432/artifacts
+            - --artifacts-destination=$(ARTIFACTS_DESTINATION)   # Kubernetes fills in the env value below
             - --serve-artifacts
             # Names MLflow answers to (others get 403): the Service from inside the cluster, and
             # 127.0.0.1:5001 for kubectl port-forward from the laptop.
             - --allowed-hosts=mlflow,mlflow:5000,mlflow.taxi,mlflow.taxi:5000,localhost:5000,127.0.0.1:5001,localhost:5001
           env:
+            - name: ARTIFACTS_DESTINATION                # s3://<bucket>/artifacts, per environment
+              valueFrom:
+                configMapKeyRef:
+                  name: mlflow-config
+                  key: ARTIFACTS_DESTINATION
             - name: AWS_DEFAULT_REGION
               value: ap-south-1
             - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION   # GenAI job runners: unused, ~1.5 GB

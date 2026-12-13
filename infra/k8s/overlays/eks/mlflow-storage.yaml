@@ -1,0 +1,9 @@
+# Where MLflow keeps model files in THIS environment: the bucket from infra/terraform/aws-eks.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mlflow-config
+  labels:
+    app: mlflow
+data:
+  ARTIFACTS_DESTINATION: s3://taxi-eks-mlflow-486128032432/artifacts

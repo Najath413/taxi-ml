@@ -1,0 +1,30 @@
+# OVERLAY "eks": Amazon EKS (infra/terraform/aws-eks), context aws-eks.
+# The same base and the same MLflow as overlays/aws (k3s); what is different on EKS:
+#   - MLflow's disk is a real EBS volume (storageclass.yaml), and MLflow gets S3 access through
+#     its own IAM role ("EKS Pod Identity"), not through the machine's
+#   - the API is reached through an AWS load balancer (service-loadbalancer.yaml), not Traefik
+#
+#   kubectl --context aws-eks apply -k infra/k8s/overlays/eks
+#   then open the load balancer to your IP: infra/terraform/aws-eks/open-api.ps1
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: taxi
+resources:
+  - ../../base
+  - ../../mlflow
+  - mlflow-storage.yaml             # which S3 bucket MLflow uses here
+  - storageclass.yaml               # the default kind of disk: EBS gp3
+patches:
+  - path: mlflow-address.yaml       # the API talks to the MLflow inside this cluster
+  - path: service-loadbalancer.yaml # the API's Service gets an AWS load balancer
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: taxi-mlops
+# The versions to run HERE. The same images as overlays/aws: both pull from this account's ECR.
+images:
+  - name: ghcr.io/najath413/taxi-ml/api
+    newName: 486128032432.dkr.ecr.ap-south-1.amazonaws.com/taxi-ml/api
+    newTag: 213d8abb685c131fed8442fbe6a6a73f794adbd8
+  - name: taxi-ml/mlflow
+    newName: 486128032432.dkr.ecr.ap-south-1.amazonaws.com/taxi-ml/mlflow
+    newTag: 3.18.0

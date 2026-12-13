@@ -27,9 +27,15 @@ through `host.docker.internal`.
 | `overlays/local/mlflow-address.yaml` | Patch: adds the MLflow address (`host.docker.internal:5000`) |
 | `overlays/aws/` | What is **different in AWS** (k3s on EC2, `infra/terraform/aws-k3s/`): |
 | `overlays/aws/kustomization.yaml` | Base + MLflow + Ingress; images from ECR, this environment's versions |
-| `overlays/aws/mlflow.yaml` | MLflow server inside the cluster: SQLite on a volume, model files in S3 via the IAM role |
+| `overlays/aws/mlflow-storage.yaml` | ConfigMap `mlflow-config`: MLflow's S3 bucket in this environment |
 | `overlays/aws/ingress.yaml` | `http://<public ip>/` -> the API, through k3s's Traefik (MLflow is not exposed) |
 | `overlays/aws/mlflow-address.yaml` | Patch: the API talks to `http://mlflow:5000` |
+| `overlays/eks/` | What is **different on Amazon EKS** (`infra/terraform/aws-eks/`): |
+| `overlays/eks/kustomization.yaml` | Base + MLflow + a default disk type; images from ECR |
+| `overlays/eks/storageclass.yaml` | `ebs-gp3`: claims get a real, encrypted EBS volume (EBS CSI driver) |
+| `overlays/eks/service-loadbalancer.yaml` | Patch: Service type LoadBalancer = an AWS Network Load Balancer; closed until `open-api.ps1` |
+| `overlays/eks/mlflow-storage.yaml`, `mlflow-address.yaml` | As in `overlays/aws`, with the EKS bucket |
+| `mlflow/` | MLflow server inside the cluster, shared by `aws` and `eks`: SQLite on a volume, model files in S3, service account `mlflow` |
 | `traffic.py` | Sends requests and reports every second what answered: proof of (no) downtime |
 
 ### Base and overlays (Kustomize)
@@ -40,7 +46,8 @@ per place would drift apart, so the files are split:
 ```
 base/              the shared truth: Deployment, Service, PDB, probes, security, model name
 overlays/local/    = base + "NodePort 30080" + "MLflow at host.docker.internal" + image version
-overlays/aws/      = base + "Ingress"        + "MLflow in the cluster"        + image versions (ECR)
+overlays/aws/      = base + "Ingress"        + mlflow/ + "bucket taxi-k3s-..." + image versions (ECR)
+overlays/eks/      = base + "LoadBalancer"   + mlflow/ + "bucket taxi-eks-..." + "EBS disks" + image versions
 ```
 
 A patch holds only the fields that change; Kustomize merges it into the base object with the

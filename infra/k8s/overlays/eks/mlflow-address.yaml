@@ -1,0 +1,8 @@
+# A PATCH that adds one setting to base/configmap.yaml: MLflow is the Service "mlflow" in this
+# same namespace, so the short name works (Kubernetes DNS).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taxi-api-config
+data:
+  MLFLOW_TRACKING_URI: http://mlflow:5000

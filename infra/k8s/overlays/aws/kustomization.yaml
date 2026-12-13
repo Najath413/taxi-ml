@@ -1,6 +1,6 @@
 # OVERLAY "aws": the k3s cluster on EC2 (infra/terraform/aws-k3s), context aws-taxi.
 # Takes the shared base and adds what AWS needs:
-#   - MLflow runs INSIDE this cluster (mlflow.yaml), model files in S3 through the machine's IAM role
+#   - MLflow runs INSIDE this cluster (../../mlflow), model files in S3 through the machine's IAM role
 #   - the API is reached through an Ingress (k3s's built-in Traefik) on port 80
 #   - images come from ECR in this AWS account (pulled with the machine's IAM role)
 #
@@ -10,7 +10,8 @@ kind: Kustomization
 namespace: taxi                     # also for the resources added here (the base sets it only for its own)
 resources:
   - ../../base
-  - mlflow.yaml
+  - ../../mlflow
+  - mlflow-storage.yaml             # which S3 bucket MLflow uses here
   - ingress.yaml
 patches:
   - path: mlflow-address.yaml       # the API talks to the MLflow inside this cluster

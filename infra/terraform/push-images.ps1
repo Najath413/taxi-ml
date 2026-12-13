@@ -1,26 +1,30 @@
 # Pushes the API and MLflow images to this AWS account's ECR (run after `terraform apply`).
-# The versions are the ones infra/k8s/overlays/aws/kustomization.yaml asks for.
+# The versions are the ones the chosen overlay asks for: infra/k8s/overlays/<Overlay>/kustomization.yaml
 #
-#   .\infra\terraform\aws-k3s\push-images.ps1
+#   .\infra\terraform\push-images.ps1 -Overlay aws    # k3s on EC2 (infra/terraform/aws-k3s)
+#   .\infra\terraform\push-images.ps1 -Overlay eks    # EKS        (infra/terraform/aws-eks)
 #
 # Login: no `docker login`. Docker Desktop ships AWS's helper "docker-credential-ecr-login"; a
 # temporary Docker config tells Docker to ask it for a fresh ECR password (from your `taxi` AWS
 # login) whenever needed. (A plain `docker login` fails on Windows: ECR passwords are too long
 # for the Windows credential store.)
 param(
+    [ValidateSet('aws', 'eks')]
+    [string]$Overlay = 'aws',
     [string]$AwsProfile = 'taxi',
     [string]$Region = 'ap-south-1'
 )
 $ErrorActionPreference = 'Continue'
-Set-Location $PSScriptRoot
-$registry = terraform output -raw ecr_registry
-if ($LASTEXITCODE -ne 0) { throw 'No Terraform output: run terraform apply first.' }
+$account = aws sts get-caller-identity --profile $AwsProfile --query Account --output text
+if ($LASTEXITCODE -ne 0) { throw "Not logged in to AWS: run  aws sso login --profile $AwsProfile" }
+$registry = "$account.dkr.ecr.$Region.amazonaws.com"
 
-# Which versions? Read them from the AWS overlay, so what is pushed is what will be deployed.
-$kust = Get-Content ..\..\k8s\overlays\aws\kustomization.yaml -Raw
+# Which versions? Read them from the overlay, so what is pushed is what will be deployed.
+$kustFile = Join-Path $PSScriptRoot "..\k8s\overlays\$Overlay\kustomization.yaml"
+$kust = Get-Content $kustFile -Raw
 $apiTag = [regex]::Match($kust, '(?s)taxi-ml/api\s+newTag:\s*(\S+)').Groups[1].Value
 $mlflowTag = [regex]::Match($kust, '(?s)taxi-ml/mlflow\s+newTag:\s*(\S+)').Groups[1].Value
-if (-not $apiTag -or -not $mlflowTag) { throw 'Could not read the image tags from overlays/aws/kustomization.yaml' }
+if (-not $apiTag -or -not $mlflowTag) { throw "Could not read the image tags from overlays/$Overlay/kustomization.yaml" }
 
 # local image name -> ECR repository:tag
 $images = [ordered]@{
@@ -46,4 +50,5 @@ try {
     Remove-Item Env:DOCKER_CONFIG, Env:AWS_PROFILE, Env:AWS_REGION -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $config
 }
-Write-Host "Done. Deploy: kubectl --context aws-taxi apply -k infra/k8s/overlays/aws"
+$context = @{ aws = 'aws-taxi'; eks = 'aws-eks' }[$Overlay]
+Write-Host "Done. Deploy: kubectl --context $context apply -k infra/k8s/overlays/$Overlay"
