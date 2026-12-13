@@ -34,6 +34,11 @@ def deployment_problems(dep: dict) -> list[str]:
         problems.append("replicas < 2: one copy means downtime whenever it is replaced or crashes")
     if spec.get("strategy", {}).get("rollingUpdate", {}).get("maxUnavailable") != 0:
         problems.append("maxUnavailable must be 0: never fewer ready copies than replicas during an update")
+    spread = pod.get("topologySpreadConstraints", [])
+    if not any(s.get("topologyKey") == "kubernetes.io/hostname" for s in spread):
+        problems.append("spread the copies over nodes (topologySpreadConstraints): one node failing must not stop the API")
+    if any("pod-template-hash" not in s.get("matchLabelKeys", []) for s in spread):
+        problems.append("spread: matchLabelKeys [pod-template-hash], or an update can put every new copy on one node")
     if not pod.get("securityContext", {}).get("runAsNonRoot"):
         problems.append("pod securityContext.runAsNonRoot must be true")
     for c in pod["containers"]:

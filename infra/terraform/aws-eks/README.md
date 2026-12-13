@@ -87,6 +87,7 @@ kubectl --context aws-eks apply -k infra/k8s/overlays/eks                    # 9
 | `terraform apply` stopped: `lookup eks.ap-south-1.amazonaws.com: no such host` | the laptop's internet/DNS dropped for a moment; AWS went on creating the cluster, Terraform marked it "tainted" (= recreate) | `terraform untaint aws_eks_cluster.main`, wait for ACTIVE, `plan` + `apply` again: only the 7 missing parts were added |
 | MLflow pod `Pending`: "no storage class is set" | `apply -l app=mlflow` skipped the StorageClass (it had no `app: mlflow` label) | label it `app: mlflow` |
 | MLflow: `unable to open database file` | a new EBS disk belongs to root; MLflow runs as user 10001 | `fsGroup: 10001` in the pod (Kubernetes gives the disk to that group) |
+| After a node was replaced and the API restarted, both API copies were on ONE node | the spread rule also counted the old copies (about to be deleted) | `matchLabelKeys: [pod-template-hash]` in base/deployment.yaml: count only the same version |
 | `open-api.ps1`: `invalid JSON patch` | Windows PowerShell 5.1 drops `"` inside arguments to programs | pass the patch as a file (`--patch-file`) |
 
 **Never only `terraform destroy`:** the load balancer and the EBS volume were created by
