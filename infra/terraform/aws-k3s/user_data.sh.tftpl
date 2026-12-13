@@ -1,0 +1,19 @@
+#!/bin/bash
+# Runs ONCE, as root, on the machine's first boot (cloud-init).
+# Its output: /var/log/cloud-init-output.log on the machine.
+# This is a Terraform TEMPLATE: the k3s_version placeholder below is filled in by templatefile().
+set -euo pipefail
+
+# Ask the instance metadata service (IMDSv2: get a token first) for this machine's public IP.
+TOKEN=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+PUBLIC_IP=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
+
+# Install k3s, pinned to one version, as a server (control plane + worker on this machine).
+#   --tls-san: also accept the PUBLIC IP in the API server's certificate, so kubectl on the
+#              laptop can connect to https://PUBLIC_IP:6443 without certificate errors
+#   --write-kubeconfig-mode 600: the admin kubeconfig file is readable by root only
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
+  --tls-san "$PUBLIC_IP" \
+  --write-kubeconfig-mode 600
+
+echo "k3s ${k3s_version} installed; API at https://$PUBLIC_IP:6443"
