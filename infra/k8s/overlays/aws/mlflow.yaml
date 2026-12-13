@@ -1,0 +1,117 @@
+# MLflow server for the AWS environment (on the laptop it runs in Docker Compose instead).
+#   database of runs/models: SQLite on a disk volume of the machine (PersistentVolumeClaim)
+#   model files:             S3 bucket from Terraform, with the machine's IAM role (no keys)
+# Production would use PostgreSQL (e.g. Amazon RDS) and several copies; SQLite allows only one.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-db
+  labels:
+    app: mlflow             # so `kubectl apply -l app=mlflow` can deploy MLflow on its own
+spec:
+  accessModes: [ReadWriteOnce]      # one machine at a time
+  storageClassName: local-path      # k3s's built-in: a folder on the machine's disk
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  labels:
+    app: mlflow
+spec:
+  selector:
+    app: mlflow
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  labels:
+    app: mlflow
+spec:
+  replicas: 1                       # SQLite: one writer only
+  strategy:
+    type: Recreate                  # stop the old copy BEFORE starting the new one (the volume is one-machine-at-a-time)
+  selector:
+    matchLabels:
+      app: mlflow
+  template:
+    metadata:
+      labels:
+        app: mlflow
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mlflow
+          image: taxi-ml/mlflow     # full name + version: kustomization.yaml
+          command:
+            - mlflow
+            - server
+            - --host=0.0.0.0
+            - --port=5000
+            - --workers=1
+            - --backend-store-uri=sqlite:////mlflow/mlflow.db
+            - --artifacts-destination=s3://taxi-k3s-mlflow-486128032432/artifacts
+            - --serve-artifacts
+            # Names MLflow answers to (others get 403): the Service from inside the cluster, and
+            # 127.0.0.1:5001 for kubectl port-forward from the laptop.
+            - --allowed-hosts=mlflow,mlflow:5000,mlflow.taxi,mlflow.taxi:5000,localhost:5000,127.0.0.1:5001,localhost:5001
+          env:
+            - name: AWS_DEFAULT_REGION
+              value: ap-south-1
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION   # GenAI job runners: unused, ~1.5 GB
+              value: "false"
+            - name: HOME
+              value: /tmp
+          ports:
+            - name: http
+              containerPort: 5000
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+          # The probes send Host: localhost:5000, because MLflow rejects unknown Host headers
+          # (a probe would otherwise arrive as <pod ip>:5000 and get 403).
+          startupProbe:
+            httpGet: {path: /health, port: http, httpHeaders: [{name: Host, value: "localhost:5000"}]}
+            periodSeconds: 5
+            failureThreshold: 36    # up to 3 min to start
+          readinessProbe:
+            httpGet: {path: /health, port: http, httpHeaders: [{name: Host, value: "localhost:5000"}]}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http, httpHeaders: [{name: Host, value: "localhost:5000"}]}
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: db
+              mountPath: /mlflow
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: db
+          persistentVolumeClaim:
+            claimName: mlflow-db
+        - name: tmp
+          emptyDir: {}

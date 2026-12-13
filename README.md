@@ -13,7 +13,8 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 5 — CI/CD + Kubernetes
   - [x] CI/CD: GitHub Actions runs lint + tests + an API image build on every PR; after a merge to main it publishes the image to ghcr.io
   - [x] Kubernetes: the API as 2 copies on a local 3-node kind cluster, with rolling updates, probes, rollback and a PDB; 6 failure scenarios tested ([infra/k8s/README.md](infra/k8s/README.md))
-  - [ ] Later: the same on AWS (EKS), created with Terraform
+  - [x] AWS (Phase 5b, step 1): Terraform creates k3s on EC2 + S3 + ECR; the same manifests via Kustomize overlays (`overlays/local`, `overlays/aws`); the model is promoted laptop -> AWS registry ([infra/terraform/aws-k3s/README.md](infra/terraform/aws-k3s/README.md))
+  - [ ] AWS (Phase 5b, step 2): the same on EKS
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
 - [ ] Phase 7 — Polish
 
@@ -145,6 +146,7 @@ taxi-mlops/
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
 ├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws); kind cluster (Phase 5)
+├── infra/terraform/  # AWS environment as code: k3s on EC2, S3, ECR, IAM (Phase 5b)
 ├── tests/
 ├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
 ├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)

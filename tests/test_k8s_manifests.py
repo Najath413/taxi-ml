@@ -90,8 +90,8 @@ def overlay_objects(env: str) -> list[dict]:
     return [load(f"overlays/{env}/{p['path']}") for p in kust.get("patches", [])]
 
 
-def test_there_is_a_local_overlay():
-    assert "local" in OVERLAYS
+def test_there_is_a_local_and_an_aws_overlay():
+    assert {"local", "aws"} <= set(OVERLAYS)
 
 
 def test_base_lists_every_manifest_and_leaves_the_version_to_the_overlays():
@@ -107,10 +107,10 @@ def test_overlay_builds_on_base_and_pins_the_image_to_a_commit(env):
     assert "../../base" in kust["resources"], "every environment starts from the shared base"
     for patch in kust.get("patches", []):
         assert (K8S / "overlays" / env / patch["path"]).is_file(), f"missing patch {patch['path']}"
-    (image,) = kust["images"]
-    assert COMMIT.match(image["newTag"]), "deploy an image tagged with a commit id, never 'latest' or a branch name"
     containers = load("base/deployment.yaml")["spec"]["template"]["spec"]["containers"]
-    assert image["name"] in {c["image"] for c in containers}, "images[].name must match the Deployment"
+    api_images = {c["image"] for c in containers}
+    (image,) = [i for i in kust["images"] if i["name"] in api_images]
+    assert COMMIT.match(image["newTag"]), "deploy an image tagged with a commit id, never 'latest' or a branch name"
 
 
 @pytest.mark.parametrize("env", OVERLAYS)
@@ -160,4 +160,5 @@ def test_kind_cluster_matches_the_local_service():
 
 @pytest.mark.parametrize("name", sorted(str(p.relative_to(K8S).as_posix()) for p in K8S.rglob("*.yaml")))
 def test_every_manifest_is_valid_yaml(name):
-    assert isinstance(load(name), dict)
+    docs = list(yaml.safe_load_all((K8S / name).read_text(encoding="utf-8")))  # a file may hold several objects
+    assert docs and all(isinstance(d, dict) for d in docs)

@@ -1,7 +1,8 @@
 # S3 bucket for MLflow's model files in AWS (the laptop uses RustFS for the same job).
-# bucket_prefix: AWS adds a random ending, because bucket names are unique across ALL of AWS.
+# Bucket names are unique across ALL of AWS, so the account id is part of the name. The name stays
+# the same after destroy + apply, so the Kubernetes manifests can name it (overlays/aws).
 resource "aws_s3_bucket" "mlflow" {
-  bucket_prefix = "${var.name}-mlflow-"
+  bucket        = "${var.name}-mlflow-${data.aws_caller_identity.current.account_id}"
   force_destroy = true # `terraform destroy` may delete it with files inside: fine for learning, never in production
 }
 

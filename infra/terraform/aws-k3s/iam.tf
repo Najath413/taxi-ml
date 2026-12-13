@@ -44,6 +44,24 @@ resource "aws_iam_role_policy" "mlflow_bucket" {
   policy = data.aws_iam_policy_document.mlflow_bucket.json
 }
 
+# Pull (only pull) images from our two ECR repositories.
+data "aws_iam_policy_document" "ecr_pull" {
+  statement {
+    actions   = ["ecr:GetAuthorizationToken"] # a short-lived registry password; AWS only allows "*" here
+    resources = ["*"]
+  }
+  statement {
+    actions   = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+    resources = [for repo in aws_ecr_repository.images : repo.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ecr_pull" {
+  name   = "ecr-pull"
+  role   = aws_iam_role.node.id
+  policy = data.aws_iam_policy_document.ecr_pull.json
+}
+
 resource "aws_iam_instance_profile" "node" {
   name = "${var.name}-node"
   role = aws_iam_role.node.name

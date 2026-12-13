@@ -30,6 +30,12 @@ variable "k3s_version" {
   default     = "v1.37.3+k3s1"
 }
 
+variable "ecr_provider_version" {
+  description = "ecr-credential-provider release (github.com/kubernetes/cloud-provider-aws), matching Kubernetes 1.37."
+  type        = string
+  default     = "v1.37.1"
+}
+
 variable "allowed_cidr" {
   description = "Who may reach the cluster's API and the app. Empty = only this laptop's current public IP."
   type        = string

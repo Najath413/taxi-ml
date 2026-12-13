@@ -25,6 +25,11 @@ through `host.docker.internal`.
 | `overlays/local/kustomization.yaml` | Starts from `base/`, applies the patches below, sets **the image version** (a commit id) |
 | `overlays/local/service-nodeport.yaml` | Patch: Service type NodePort 30080, so the laptop can reach it |
 | `overlays/local/mlflow-address.yaml` | Patch: adds the MLflow address (`host.docker.internal:5000`) |
+| `overlays/aws/` | What is **different in AWS** (k3s on EC2, `infra/terraform/aws-k3s/`): |
+| `overlays/aws/kustomization.yaml` | Base + MLflow + Ingress; images from ECR, this environment's versions |
+| `overlays/aws/mlflow.yaml` | MLflow server inside the cluster: SQLite on a volume, model files in S3 via the IAM role |
+| `overlays/aws/ingress.yaml` | `http://<public ip>/` -> the API, through k3s's Traefik (MLflow is not exposed) |
+| `overlays/aws/mlflow-address.yaml` | Patch: the API talks to `http://mlflow:5000` |
 | `traffic.py` | Sends requests and reports every second what answered: proof of (no) downtime |
 
 ### Base and overlays (Kustomize)
@@ -35,7 +40,7 @@ per place would drift apart, so the files are split:
 ```
 base/              the shared truth: Deployment, Service, PDB, probes, security, model name
 overlays/local/    = base + "NodePort 30080" + "MLflow at host.docker.internal" + image version
-overlays/aws/      = base + "load balancer"  + "MLflow in AWS"                + image version  (next)
+overlays/aws/      = base + "Ingress"        + "MLflow in the cluster"        + image versions (ECR)
 ```
 
 A patch holds only the fields that change; Kustomize merges it into the base object with the

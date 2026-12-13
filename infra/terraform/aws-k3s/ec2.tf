@@ -15,7 +15,10 @@ resource "aws_instance" "k3s" {
   iam_instance_profile   = aws_iam_instance_profile.node.name
 
   # A script that runs once on first boot (cloud-init): installs k3s. See user_data.sh.tftpl.
-  user_data                   = templatefile("${path.module}/user_data.sh.tftpl", { k3s_version = var.k3s_version })
+  user_data = templatefile("${path.module}/user_data.sh.tftpl", {
+    k3s_version          = var.k3s_version
+    ecr_provider_version = var.ecr_provider_version
+  })
   user_data_replace_on_change = true # changed script -> new machine (it only runs on first boot)
 
   # Instance metadata service (169.254.169.254): where programs on the machine get the role's

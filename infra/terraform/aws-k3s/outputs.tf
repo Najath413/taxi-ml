@@ -23,3 +23,8 @@ output "shell" {
   description = "Open a shell on the machine (needs the AWS Session Manager plugin)"
   value       = "aws ssm start-session --profile ${var.aws_profile} --region ${var.region} --target ${aws_instance.k3s.id}"
 }
+
+output "ecr_registry" {
+  description = "Image registry address: docker push <this>/taxi-ml/api:<commit>"
+  value       = local.ecr_registry
+}
