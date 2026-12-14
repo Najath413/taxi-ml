@@ -1,6 +1,6 @@
 # Monitoring (Phase 6)
 
-Is the prediction API healthy right now? Part A of Phase 6 answers it with three pieces, all
+Part A: is the prediction API healthy right now? Part B (below): is the model still right? Part A uses three pieces, all
 configured from files in this folder (nothing to click, nothing lost):
 
 ```
@@ -52,11 +52,61 @@ Prometheus and Grafana listen on 127.0.0.1 only. Stop: `docker compose stop prom
 | 2 min of traffic | ~806 predictions, ~16 deliberately invalid requests (zone 999) -> 0.8 % invalid; p95 44 ms; average prediction 14.4 min; memory ~250 MB |
 | Dashboard | all 13 panels with data |
 
+## Part B: is the model still right? (`src/monitor.py`, Evidently)
+
+Prometheus watches the API live, but a healthy API can still give wrong answers: trips change
+(season, roadworks, new habits) and the model doesn't know. Once a new month of trips arrives,
+with the REAL durations, `src/monitor.py` compares it with the month the @production model was
+checked on (its MLflow tag `test_month`):
+
+| Check | How | Example |
+|---|---|---|
+| Data drift | Evidently, per column: Wasserstein distance for numbers, Jensen-Shannon for categories; a column drifted when its score >= 0.1 | trip distance, hour, weekday, pickup zone, drop-off zone |
+| Real error | RMSE of the @production model on the new month vs on the reference month | 5.11 -> 6.00 min = +17 % |
+| Decision | RETRAIN if >= 50 % of the 5 input columns drifted, OR the error is > 10 % worse | Part C acts on it |
+
+Output: `reports/monitoring/<month>.html` (charts per column, error charts) and `<month>.json`,
+both also logged to the MLflow experiment `taxi-monitoring` with the numbers (`drift_*`, `rmse`,
+`error_increase`, `retrain`), so months can be compared there.
+
+```powershell
+docker compose up -d mlflow
+docker compose run --rm --no-deps -w /opt/project --entrypoint /opt/ml-venv/bin/python airflow -m src.monitor --month 2025-01
+```
+
+It runs in the Airflow image (Linux), like the rest of the pipeline: XGBoost on Windows fails to read
+models saved on Linux ("input stream corrupted", same version 3.4.1 on both; models saved on
+Windows load fine). The report is ~4 MB: open the file from `reports/monitoring/` in a browser.
+
+### First result: January 2025 vs April 2025 (model v5)
+
+| | |
+|---|---|
+| Trips | 44,585 (April: 47,139) |
+| RMSE | 4.09 min vs 5.11 in April: **20 % better** |
+| Drift scores (inputs) | distance 0.089, hour 0.021, weekday 0.057, pickup zone 0.080, drop-off zone 0.060: none drifted |
+| Trip duration (the real answer) | 0.151: drifted, January trips were shorter (winter, less traffic) |
+| Decision | OK, no retraining |
+
+Lesson: the same trips (inputs) can take a different time (output). That's "concept drift", and
+only the real error can show it; drift on the inputs alone would have missed it. Here it helped the
+model (shorter trips are easier); the other direction triggers the error rule.
+
+### Two version problems, solved
+
+- Evidently 0.7.23 (the newest) can't be imported with pandas 3: it imports a pandas function that
+  pandas 3 removed, in a part we don't use. `src/monitor.py` puts a stub back before importing it
+  (a stub that fails loudly if anything ever calls it); `tests/test_monitor.py` proves drift detection works.
+- Evidently sends anonymous usage data by default; `DO_NOT_TRACK=1` is set before it's imported
+  (it only sends from its UI service, which we don't run; a test checks the setting).
+
 ## Tests and CI
 
 - `tests/test_monitoring.py`: every metric used by the dashboard or the alerts exists in
   `serving/metrics.py` (a renamed metric would otherwise leave a blank panel and a dead alert),
   every alert has a severity, a description, a `for:` and a test where it fires.
+- `tests/test_monitor.py`: same trips = no drift; longer trips + a new rush hour = drift in exactly
+  those 2 columns; the error charts are in the report; the retrain rule in 4 cases.
 - CI job "Check monitoring config": `promtool check config` + `promtool test rules`.
 
 ## Simpler than production

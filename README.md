@@ -17,7 +17,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
   - [x] AWS (Phase 5b, step 2): the same on Amazon EKS: managed control plane, 2 nodes in 2 zones, EBS disks, per-pod IAM roles (Pod Identity), an AWS load balancer ([infra/terraform/aws-eks/README.md](infra/terraform/aws-eks/README.md))
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
   - [x] Part A: the API reports metrics (/metrics); Prometheus collects them and checks 4 tested alerts; a Grafana dashboard as code ([monitoring/README.md](monitoring/README.md))
-  - [ ] Part B: data drift and model quality per new month (Evidently)
+  - [x] Part B: data drift and real error per new month (Evidently report + MLflow, retrain rule: `src/monitor.py`)
   - [ ] Part C: retrain automatically when drift is found (Airflow)
 - [ ] Phase 7 — Polish
 
