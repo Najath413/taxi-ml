@@ -1,0 +1,22 @@
+# INGRESS: rules for incoming web traffic, carried out by an Ingress CONTROLLER. k3s ships one,
+# Traefik, listening on the machine's port 80 (the security group lets only your IP in).
+#   http://<public ip>/health  ->  Service taxi-api  ->  a ready API copy
+# Production: the AWS Load Balancer Controller turns the same kind of object into a real AWS
+# load balancer, with a domain name and HTTPS.
+# MLflow is NOT exposed here: it has no login. Reach it with kubectl port-forward (see README).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taxi-api
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: taxi-api
+                port:
+                  name: http

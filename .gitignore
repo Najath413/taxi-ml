@@ -27,3 +27,16 @@ mlartifacts/
 
 # Logs
 *.log
+
+# Terraform (Phase 5b): downloaded providers and STATE stay local. The state file lists every
+# resource Terraform made, and can contain secrets. The lock file (.terraform.lock.hcl) IS
+# committed: it pins the exact provider versions, like requirements.txt.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+# kubeconfig fetched from the AWS cluster: it holds the cluster's admin key
+*.kubeconfig
+# a saved `terraform plan` (binary; can contain secrets)
+*.tfplan

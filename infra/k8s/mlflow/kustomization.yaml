@@ -1,0 +1,10 @@
+# MLFLOW INSIDE THE CLUSTER: shared by the AWS overlays (aws = k3s, eks = EKS).
+# An overlay lists this folder under `resources:` and adds a ConfigMap "mlflow-config" that says
+# which S3 bucket holds the model files (see overlays/aws/mlflow-storage.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - mlflow.yaml
+labels:
+  - pairs:
+      app: mlflow       # on every object here, so `kubectl apply -k ... -l app=mlflow` deploys MLflow alone

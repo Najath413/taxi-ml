@@ -1,0 +1,18 @@
+# OVERLAY "local": the laptop's kind cluster (../../kind-cluster.yaml).
+# Takes the shared base and changes only what is different on the laptop.
+#
+#   kubectl kustomize infra/k8s/overlays/local     print the result
+#   kubectl apply -k infra/k8s/overlays/local      deploy it  (.\tasks.ps1 deploy)
+#   kubectl diff -k infra/k8s/overlays/local       does the cluster still match Git?
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+patches:
+  - path: service-nodeport.yaml     # reach the API from the laptop: 127.0.0.1:30080
+  - path: mlflow-address.yaml       # MLflow runs in Docker Compose on the laptop
+# The version to run here. To deploy another one, change newTag (the git commit the image was
+# built from, as CI tags it) and apply again: Kubernetes rolls it out copy by copy.
+images:
+  - name: ghcr.io/najath413/taxi-ml/api
+    newTag: 213d8abb685c131fed8442fbe6a6a73f794adbd8

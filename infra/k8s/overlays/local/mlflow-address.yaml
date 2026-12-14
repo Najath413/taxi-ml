@@ -1,0 +1,9 @@
+# A PATCH that adds one setting to base/configmap.yaml.
+# MLflow runs OUTSIDE the cluster, in Docker Compose. host.docker.internal is Docker Desktop's
+# name for the laptop, and MLflow's port 5000 is published there.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taxi-api-config
+data:
+  MLFLOW_TRACKING_URI: http://host.docker.internal:5000

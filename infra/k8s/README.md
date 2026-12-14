@@ -15,13 +15,45 @@ through `host.docker.internal`.
 | File | What it is |
 |---|---|
 | `kind-cluster.yaml` | The cluster: 1 control plane + 2 workers, node image pinned by digest, port 30080 published on 127.0.0.1 |
-| `kustomization.yaml` | Lists the manifests and sets **the image version** (a commit id) in one place |
-| `namespace.yaml` | Namespace `taxi` |
-| `configmap.yaml` | Settings: MLflow address, model name and alias |
-| `deployment.yaml` | 2 copies, rolling updates without downtime, probes, resources, security, spread over nodes |
-| `service.yaml` | One stable address in front of the ready copies (NodePort 30080) |
-| `pdb.yaml` | Keep at least 1 copy during planned maintenance (`kubectl drain`) |
+| `base/` | What **every** environment shares (`base/kustomization.yaml` lists the files): |
+| `base/namespace.yaml` | Namespace `taxi` |
+| `base/configmap.yaml` | Settings that are the same everywhere: model name and alias |
+| `base/deployment.yaml` | 2 copies, rolling updates without downtime, probes, resources, security, spread over nodes |
+| `base/service.yaml` | One stable address in front of the ready copies (ClusterIP: inside the cluster only) |
+| `base/pdb.yaml` | Keep at least 1 copy during planned maintenance (`kubectl drain`) |
+| `overlays/local/` | What is **different on the laptop**: |
+| `overlays/local/kustomization.yaml` | Starts from `base/`, applies the patches below, sets **the image version** (a commit id) |
+| `overlays/local/service-nodeport.yaml` | Patch: Service type NodePort 30080, so the laptop can reach it |
+| `overlays/local/mlflow-address.yaml` | Patch: adds the MLflow address (`host.docker.internal:5000`) |
+| `overlays/aws/` | What is **different in AWS** (k3s on EC2, `infra/terraform/aws-k3s/`): |
+| `overlays/aws/kustomization.yaml` | Base + MLflow + Ingress; images from ECR, this environment's versions |
+| `overlays/aws/mlflow-storage.yaml` | ConfigMap `mlflow-config`: MLflow's S3 bucket in this environment |
+| `overlays/aws/ingress.yaml` | `http://<public ip>/` -> the API, through k3s's Traefik (MLflow is not exposed) |
+| `overlays/aws/mlflow-address.yaml` | Patch: the API talks to `http://mlflow:5000` |
+| `overlays/eks/` | What is **different on Amazon EKS** (`infra/terraform/aws-eks/`): |
+| `overlays/eks/kustomization.yaml` | Base + MLflow + a default disk type; images from ECR |
+| `overlays/eks/storageclass.yaml` | `ebs-gp3`: claims get a real, encrypted EBS volume (EBS CSI driver) |
+| `overlays/eks/service-loadbalancer.yaml` | Patch: Service type LoadBalancer = an AWS Network Load Balancer; closed until `open-api.ps1` |
+| `overlays/eks/mlflow-storage.yaml`, `mlflow-address.yaml` | As in `overlays/aws`, with the EKS bucket |
+| `mlflow/` | MLflow server inside the cluster, shared by `aws` and `eks`: SQLite on a volume, model files in S3, service account `mlflow` |
 | `traffic.py` | Sends requests and reports every second what answered: proof of (no) downtime |
+
+### Base and overlays (Kustomize)
+
+The same app runs in several places (laptop now, AWS k3s next, EKS later). Copying all the YAML
+per place would drift apart, so the files are split:
+
+```
+base/              the shared truth: Deployment, Service, PDB, probes, security, model name
+overlays/local/    = base + "NodePort 30080" + "MLflow at host.docker.internal" + image version
+overlays/aws/      = base + "Ingress"        + mlflow/ + "bucket taxi-k3s-..." + image versions (ECR)
+overlays/eks/      = base + "LoadBalancer"   + mlflow/ + "bucket taxi-eks-..." + "EBS disks" + image versions
+```
+
+A patch holds only the fields that change; Kustomize merges it into the base object with the
+same kind and name. See the result with `kubectl kustomize infra/k8s/overlays/local`.
+Each environment has **its own image version**, so a new version can go to one environment,
+be checked, and only then to the next: the usual "staging first, then production".
 
 The rules for these files (limits, probes, non-root, image pinned to a commit, ...) are tested in
 `tests/test_k8s_manifests.py`; CI also validates them against a real kind cluster.
@@ -41,7 +73,7 @@ The rules for these files (limits, probes, non-root, image pinned to a commit, .
 docker compose up -d mlflow                       # MLflow + RustFS (the model registry)
 .\tasks.ps1 cluster                                # create the 3-node cluster (~1.5 min)
 .\tasks.ps1 image                                  # build the API image for this commit, load it into the nodes
-# put the printed commit id in kustomization.yaml (images: newTag), then:
+# put the printed commit id in overlays/local/kustomization.yaml (images: newTag), then:
 .\tasks.ps1 deploy                                 # apply everything, wait until the copies are ready
 .\tasks.ps1 kubectl -n taxi get pods -o wide       # 2 copies, one per worker
 Invoke-RestMethod http://127.0.0.1:30080/health    # {"status": "ok", "model_version": "4", "instance": "taxi-api-..."}
@@ -60,7 +92,7 @@ second how many requests worked and which copy (and version) answered.
 | # | Scenario | Do | What happens | Measured here |
 |---|---|---|---|---|
 | 1 | A copy crashes | `kubectl -n taxi delete pod <name>` | A replacement starts at once; it gets traffic only once ready | 293 ok, 0 failed |
-| 2 | New version | change `newTag`, `.\tasks.ps1 deploy` | Rolling update: +1 new, wait until ready, -1 old, repeat; both versions answer for a while | 650 ok, 1 timeout (laptop overloaded, no copy had been stopped yet) |
+| 2 | New version | change `newTag` in `overlays/local/`, `.\tasks.ps1 deploy` | Rolling update: +1 new, wait until ready, -1 old, repeat; both versions answer for a while | 650 ok, 1 timeout (laptop overloaded, no copy had been stopped yet) |
 | 3 | Broken version | `kubectl -n taxi set env deployment/taxi-api MODEL_ALIAS=staging` | New copy can't load a model, `CrashLoopBackOff`; the rollout stops, the old copies keep serving | 545 ok, 0 errors caused by the bad copy |
 |   | Roll back | `kubectl -n taxi rollout undo deployment/taxi-api`, then `.\tasks.ps1 deploy` | Back to the previous version; `deploy` puts the cluster back in line with Git | |
 | 4 | More traffic | `kubectl -n taxi scale deployment/taxi-api --replicas=3` | A 3rd copy; requests spread over all 3. `deploy` sets Git's 2 again | 27 requests: 11 / 9 / 7 |
@@ -75,7 +107,7 @@ Useful commands while trying them:
 .\tasks.ps1 kubectl -n taxi rollout history deployment/taxi-api
 .\tasks.ps1 kubectl -n taxi describe pod <name>              # probes, restarts, why it isn't ready
 .\tasks.ps1 kubectl -n taxi logs <name> [--previous]         # the API's output (--previous: before the last restart)
-.\tasks.ps1 kubectl diff -k infra/k8s                        # does the cluster still match Git?
+.\tasks.ps1 kubectl diff -k infra/k8s/overlays/local         # does the cluster still match Git?
 ```
 
 ## What we learned running it
@@ -94,7 +126,7 @@ Useful commands while trying them:
 - **Test the real dependency call.** A Pod got 200 from MLflow's `/health` but 403 on real
   registry calls until `host.docker.internal` was added to MLflow's `--allowed-hosts`.
 - **Git is the truth.** `kubectl scale`, `set env` and `rollout undo` change the cluster but not
-  the files; `kubectl diff -k infra/k8s` shows the difference and `deploy` restores Git's state.
+  the files; `kubectl diff -k infra/k8s/overlays/local` shows the difference and `deploy` restores Git's state.
 
 ## Local vs production
 

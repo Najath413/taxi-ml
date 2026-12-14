@@ -11,9 +11,10 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 3 — Pipelines + data versioning: DVC + S3 storage (RustFS), data validation, test month + promotion rule, Airflow DAG
 - [x] Phase 4 — Serving: FastAPI prediction API in Docker, loads the @production model from MLflow
 - [x] Phase 5 — CI/CD + Kubernetes
-  - [x] CI/CD: GitHub Actions runs lint + tests + an API image build on every PR; after a merge to main it publishes the image to ghcr.io
+  - [x] CI/CD: GitHub Actions runs lint + tests + an API image build + Terraform fmt/validate + a Trivy security scan on every PR; after a merge to main it publishes the image to ghcr.io
   - [x] Kubernetes: the API as 2 copies on a local 3-node kind cluster, with rolling updates, probes, rollback and a PDB; 6 failure scenarios tested ([infra/k8s/README.md](infra/k8s/README.md))
-  - [ ] Later: the same on AWS (EKS), created with Terraform
+  - [x] AWS (Phase 5b, step 1): Terraform creates k3s on EC2 + S3 + ECR; the same manifests via Kustomize overlays (`overlays/local`, `overlays/aws`); the model is promoted laptop -> AWS registry ([infra/terraform/aws-k3s/README.md](infra/terraform/aws-k3s/README.md))
+  - [x] AWS (Phase 5b, step 2): the same on Amazon EKS: managed control plane, 2 nodes in 2 zones, EBS disks, per-pod IAM roles (Pod Identity), an AWS load balancer ([infra/terraform/aws-eks/README.md](infra/terraform/aws-eks/README.md))
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
 - [ ] Phase 7 — Polish
 
@@ -123,7 +124,7 @@ Run `lint` and `test` before pushing to catch problems before CI does.
 ```powershell
 .\tasks.ps1 cluster      # 3-node cluster in Docker
 .\tasks.ps1 image        # build + load the API image for this commit
-.\tasks.ps1 deploy       # apply infra/k8s, wait for 2 ready copies -> http://127.0.0.1:30080
+.\tasks.ps1 deploy       # apply infra/k8s/overlays/local, wait for 2 ready copies -> http://127.0.0.1:30080
 .\tasks.ps1 traffic      # steady requests: did anything fail?
 .\tasks.ps1 kubectl -n taxi get pods -o wide
 .\tasks.ps1 cluster-delete
@@ -144,7 +145,8 @@ taxi-mlops/
 ├── pipelines/        # Airflow DAGs: taxi_training.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
 ├── monitoring/       # Evidently, Grafana (Phase 6)
-├── infra/k8s/        # Kubernetes: kind cluster + API manifests (Phase 5); Terraform for AWS later
+├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws, eks) + mlflow/; kind cluster (Phase 5)
+├── infra/terraform/  # AWS environments as code: aws-k3s (k3s on EC2), aws-eks (EKS); S3, ECR, IAM (Phase 5b)
 ├── tests/
 ├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
 ├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)

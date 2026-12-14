@@ -2,19 +2,18 @@
 # IP address); the Service always finds the current READY ones by their label and spreads the
 # requests over them (load balancing).
 #
-# Inside the cluster:   http://taxi-api.taxi   (name.namespace), port 80
-# From this laptop:     http://localhost:30080 (NodePort, published by kind-cluster.yaml)
-# In AWS this would be type LoadBalancer: AWS then creates a real load balancer in front.
+# Inside the cluster: http://taxi-api.taxi (name.namespace), port 80. Type ClusterIP (the
+# default) means reachable only inside the cluster. How the outside world gets in differs per
+# environment, so the overlays change it: NodePort on the laptop, a load balancer in AWS.
 apiVersion: v1
 kind: Service
 metadata:
   name: taxi-api
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: taxi-api
   ports:
     - name: http
       port: 80              # the Service's own port
       targetPort: http      # the container's port named "http" (8000)
-      nodePort: 30080       # opened on every node

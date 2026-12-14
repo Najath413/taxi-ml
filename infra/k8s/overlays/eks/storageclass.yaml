@@ -1,0 +1,20 @@
+# STORAGECLASS: a "kind of disk" that PersistentVolumeClaims can ask for. When MLflow's claim
+# (1 GiB) appears, the EBS CSI driver (an EKS add-on) creates a real EBS volume and attaches it
+# to the node that runs MLflow. k3s's equivalent was "local-path" (a folder on the machine).
+#
+# Not namespaced: a StorageClass belongs to the whole cluster.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ebs-gp3
+  labels:
+    app: mlflow             # MLflow's disk needs it: `apply -l app=mlflow` (MLflow first) must include it
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"   # claims without a class get this one
+provisioner: ebs.csi.aws.com
+parameters:
+  type: gp3
+  encrypted: "true"
+reclaimPolicy: Delete                     # deleting the claim deletes the EBS volume (no forgotten disks)
+volumeBindingMode: WaitForFirstConsumer   # create the disk in the zone where the pod lands (EBS is per-zone)
+allowVolumeExpansion: true

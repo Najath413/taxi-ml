@@ -55,10 +55,10 @@ image:
 	git diff --quiet HEAD -- src serving requirements-serving.txt docker/api || { echo "Commit your changes first: the image tag must match the code."; exit 1; }
 	docker build -f docker/api/Dockerfile -t $(API_IMAGE):$$(git rev-parse HEAD) .
 	kind load docker-image $(API_IMAGE):$$(git rev-parse HEAD) --name taxi
-	@echo "To deploy it: set  newTag: $$(git rev-parse HEAD)  in infra/k8s/kustomization.yaml, then make deploy"
+	@echo "To deploy it: set  newTag: $$(git rev-parse HEAD)  in infra/k8s/overlays/local/kustomization.yaml, then make deploy"
 
 deploy:
-	kubectl apply -k infra/k8s
+	kubectl apply -k infra/k8s/overlays/local
 	kubectl -n taxi rollout status deployment/taxi-api --timeout=600s
 
 traffic:

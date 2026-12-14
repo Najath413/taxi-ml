@@ -1,0 +1,41 @@
+#!/bin/bash
+# Runs ONCE, as root, on the machine's first boot (cloud-init).
+# Its output: /var/log/cloud-init-output.log on the machine.
+# This is a Terraform TEMPLATE: the k3s_version placeholder below is filled in by templatefile().
+set -euo pipefail
+
+# Ask the instance metadata service (IMDSv2: get a token first) for this machine's public IP.
+TOKEN=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+PUBLIC_IP=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/public-ipv4)
+
+# ECR CREDENTIAL PROVIDER: a kubelet plugin. When a Pod needs an image from *.dkr.ecr.*.amazonaws.com,
+# the kubelet asks it for a password; it gets a short-lived one from ECR using the machine's IAM role.
+# Download it pinned, and refuse to continue if its checksum does not match the published one.
+CP_DIR=/var/lib/rancher/credentialprovider
+CP_URL=https://artifacts.k8s.io/binaries/cloud-provider-aws/${ecr_provider_version}/linux/amd64/ecr-credential-provider-linux-amd64
+mkdir -p "$CP_DIR/bin"
+curl -sfLo "$CP_DIR/bin/ecr-credential-provider" "$CP_URL"
+echo "$(curl -sfL "$CP_URL.sha256")  $CP_DIR/bin/ecr-credential-provider" | sha256sum -c -
+chmod 755 "$CP_DIR/bin/ecr-credential-provider"
+cat > "$CP_DIR/config.yaml" <<'CONFIG'
+apiVersion: kubelet.config.k8s.io/v1
+kind: CredentialProviderConfig
+providers:
+  - name: ecr-credential-provider
+    matchImages: ["*.dkr.ecr.*.amazonaws.com"]
+    defaultCacheDuration: 12h
+    apiVersion: credentialprovider.kubelet.k8s.io/v1
+CONFIG
+
+# Install k3s, pinned to one version, as a server (control plane + worker on this machine).
+#   --tls-san: also accept the PUBLIC IP in the API server's certificate, so kubectl on the
+#              laptop can connect to https://PUBLIC_IP:6443 without certificate errors
+#   --write-kubeconfig-mode 600: the admin kubeconfig file is readable by root only
+#   --kubelet-arg ...: tell the kubelet where the credential provider and its config are
+curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${k3s_version}" sh -s - server \
+  --tls-san "$PUBLIC_IP" \
+  --write-kubeconfig-mode 600 \
+  --kubelet-arg "image-credential-provider-config=$CP_DIR/config.yaml" \
+  --kubelet-arg "image-credential-provider-bin-dir=$CP_DIR/bin"
+
+echo "k3s ${k3s_version} installed; API at https://$PUBLIC_IP:6443"

@@ -1,0 +1,28 @@
+# OVERLAY "aws": the k3s cluster on EC2 (infra/terraform/aws-k3s), context aws-taxi.
+# Takes the shared base and adds what AWS needs:
+#   - MLflow runs INSIDE this cluster (../../mlflow), model files in S3 through the machine's IAM role
+#   - the API is reached through an Ingress (k3s's built-in Traefik) on port 80
+#   - images come from ECR in this AWS account (pulled with the machine's IAM role)
+#
+#   kubectl --context aws-taxi apply -k infra/k8s/overlays/aws
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: taxi                     # also for the resources added here (the base sets it only for its own)
+resources:
+  - ../../base
+  - ../../mlflow
+  - mlflow-storage.yaml             # which S3 bucket MLflow uses here
+  - ingress.yaml
+patches:
+  - path: mlflow-address.yaml       # the API talks to the MLflow inside this cluster
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: taxi-mlops
+# The versions to run HERE (independent of the laptop). Tags are immutable in ECR.
+images:
+  - name: ghcr.io/najath413/taxi-ml/api
+    newName: 486128032432.dkr.ecr.ap-south-1.amazonaws.com/taxi-ml/api
+    newTag: 213d8abb685c131fed8442fbe6a6a73f794adbd8
+  - name: taxi-ml/mlflow
+    newName: 486128032432.dkr.ecr.ap-south-1.amazonaws.com/taxi-ml/mlflow
+    newTag: 3.18.0

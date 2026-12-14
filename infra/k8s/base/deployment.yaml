@@ -32,6 +32,11 @@ spec:
           labelSelector:
             matchLabels:
               app: taxi-api
+          # Count only Pods of the SAME version. Without this, the old Pods (about to be deleted)
+          # are counted too: on EKS both old copies sat on node 2, so both new ones were "spread"
+          # onto node 1, and after the update both copies were on one node.
+          matchLabelKeys:
+            - pod-template-hash
       # When a node stops answering, Kubernetes waits before moving its Pods elsewhere
       # (default 300 s, in case the node comes back). 30 s here, so we see it happen quickly.
       tolerations:
@@ -51,7 +56,7 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: api
-          # The tag (version) is set in kustomization.yaml, not here: one place to change it.
+          # The tag (version) is set per environment in overlays/<env>/kustomization.yaml, not here.
           image: ghcr.io/najath413/taxi-ml/api
           imagePullPolicy: IfNotPresent   # use the image already on the node (kind load) if present
           ports:

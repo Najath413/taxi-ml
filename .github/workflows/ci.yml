@@ -8,6 +8,7 @@
 #   │ lint + test  │──►│ build API image  │──►│ push image to ghcr.io (CD)    │
 #   └──────────────┘   │ + smoke test     │   │ tagged with the commit id     │
 #                      └──────────────────┘   └───────────────────────────────┘
+#   in parallel: Kubernetes manifests on a kind cluster, Terraform fmt/validate, Trivy scan
 name: CI
 
 on:
@@ -72,9 +73,72 @@ jobs:
 
       - name: Validate the manifests on the cluster's API server
         run: |
-          kubectl apply -f infra/k8s/namespace.yaml   # a dry run can't put objects in a namespace that doesn't exist
-          kubectl apply -k infra/k8s --dry-run=server
+          kubectl apply -f infra/k8s/base/namespace.yaml   # a dry run can't put objects in a namespace that doesn't exist
+          for env in infra/k8s/overlays/*/; do echo "--- $env"; kubectl apply -k "$env" --dry-run=server; done
           kubectl get nodes
+
+  # Terraform code is checked like Python code: formatting and "does it make sense" (validate:
+  # names, types, references), with NO AWS login and nothing created. Every folder in
+  # infra/terraform/ is one environment (aws-k3s, aws-eks).
+  terraform:
+    name: Check Terraform
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Install Terraform (same version as the laptop)
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.11.1
+          terraform_wrapper: false   # plain terraform output in the log
+
+      - name: Format (terraform fmt)
+        run: terraform fmt -check -recursive -diff infra/terraform
+
+      - name: Validate every environment
+        run: |
+          for dir in infra/terraform/*/; do
+            echo "--- $dir"
+            terraform -chdir="$dir" init -backend=false -input=false -no-color > /dev/null   # providers only, versions from .terraform.lock.hcl
+            terraform -chdir="$dir" validate -no-color
+          done
+
+  # Security scan of the infrastructure code with Trivy: risky settings such as "bucket public",
+  # "firewall open to the world", "container runs as root". Fails on HIGH or CRITICAL, except the
+  # choices accepted on purpose (with their reasons) in .trivyignore.yaml.
+  # Trivy runs from its official image pinned by DIGEST (not a tag, not the trivy-action GitHub
+  # Action, whose tags were hijacked in 2026): exactly this image, or the job fails.
+  security:
+    name: Scan infrastructure code (Trivy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Scan Terraform (infra/terraform)
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src "$TRIVY" config
+          --exit-code 1 --severity HIGH,CRITICAL
+          --ignorefile .trivyignore.yaml --skip-files '**/*.tfplan'
+          infra/terraform
+
+      # Kubernetes: scan what is really applied (base + overlay, rendered by Kustomize), not the
+      # raw base files, which have no image tag or namespace yet.
+      - name: Render every Kubernetes environment
+        run: |
+          mkdir -p rendered
+          for env in infra/k8s/overlays/*/; do kubectl kustomize "$env" > "rendered/$(basename "$env").yaml"; done
+          ls -l rendered
+
+      - name: Scan the rendered Kubernetes YAML
+        run: >-
+          docker run --rm -v "$PWD/rendered:/src:ro" -w /src "$TRIVY" config
+          --exit-code 1 --severity HIGH,CRITICAL .
 
   build-api:
     name: Build and check the API image
