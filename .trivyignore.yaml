@@ -1,0 +1,33 @@
+# Trivy findings we ACCEPT on purpose, each with its reason (CI: the "Scan infrastructure code" job).
+# Anything else rated HIGH or CRITICAL fails CI. These are choices for a cheap learning setup that is
+# destroyed after every session; the "production" column of each README says what would change.
+misconfigurations:
+  - id: AWS-0040
+    paths: ["aws-eks/eks.tf"]
+    statement: >-
+      EKS API endpoint is public, but public_access_cidrs limits it to one IP (yours). Private-only
+      needs a VPN or bastion host.
+
+  - id: AWS-0104
+    paths: ["aws-k3s/network.tf"]
+    statement: >-
+      The k3s node needs outbound internet (k3s download, ECR, S3, SSM). Without it: a NAT gateway or
+      VPC endpoints (~$1/day each). Inbound stays closed except for one IP.
+
+  - id: AWS-0164
+    paths: ["aws-k3s/network.tf", "aws-eks/network.tf"]
+    statement: >-
+      Public subnets instead of private subnets + NAT gateway (~$1/day per gateway). The machines have
+      no inbound rule from the internet.
+
+  - id: AWS-0039
+    paths: ["aws-eks/eks.tf"]
+    statement: >-
+      EKS already encrypts Kubernetes secrets with an AWS-owned key. A customer-managed KMS key costs
+      $1/month and outlives `terraform destroy` for 7+ days.
+
+  - id: AWS-0132
+    paths: ["aws-k3s/s3.tf", "aws-eks/storage.tf"]
+    statement: >-
+      S3 encrypts every object by default (SSE-S3). A customer-managed KMS key adds cost and a key
+      policy for every reader.

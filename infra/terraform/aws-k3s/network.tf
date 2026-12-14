@@ -85,6 +85,7 @@ resource "aws_vpc_security_group_ingress_rule" "app" {
 # Outbound: allowed everywhere (download k3s and images, reach S3 and SSM).
 resource "aws_vpc_security_group_egress_rule" "all" {
   security_group_id = aws_security_group.k3s.id
+  description       = "downloads (k3s, images), S3, ECR, SSM"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "-1"
 }

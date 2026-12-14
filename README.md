@@ -11,7 +11,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [x] Phase 3 — Pipelines + data versioning: DVC + S3 storage (RustFS), data validation, test month + promotion rule, Airflow DAG
 - [x] Phase 4 — Serving: FastAPI prediction API in Docker, loads the @production model from MLflow
 - [x] Phase 5 — CI/CD + Kubernetes
-  - [x] CI/CD: GitHub Actions runs lint + tests + an API image build on every PR; after a merge to main it publishes the image to ghcr.io
+  - [x] CI/CD: GitHub Actions runs lint + tests + an API image build + Terraform fmt/validate + a Trivy security scan on every PR; after a merge to main it publishes the image to ghcr.io
   - [x] Kubernetes: the API as 2 copies on a local 3-node kind cluster, with rolling updates, probes, rollback and a PDB; 6 failure scenarios tested ([infra/k8s/README.md](infra/k8s/README.md))
   - [x] AWS (Phase 5b, step 1): Terraform creates k3s on EC2 + S3 + ECR; the same manifests via Kustomize overlays (`overlays/local`, `overlays/aws`); the model is promoted laptop -> AWS registry ([infra/terraform/aws-k3s/README.md](infra/terraform/aws-k3s/README.md))
   - [x] AWS (Phase 5b, step 2): the same on Amazon EKS: managed control plane, 2 nodes in 2 zones, EBS disks, per-pod IAM roles (Pod Identity), an AWS load balancer ([infra/terraform/aws-eks/README.md](infra/terraform/aws-eks/README.md))
