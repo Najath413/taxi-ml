@@ -1,0 +1,92 @@
+# Unit tests for alerts.yml: invented measurements go in, the test checks which alerts fire.
+#   docker run --rm -v ./monitoring/prometheus:/p -w /p --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
+# Series notation: "0+60x20" = start at 0, add 60 per step, 20 steps (here 1 step = 1 minute).
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # The API stops answering: TaxiApiDown fires only after 1 minute (`for: 1m`)
+  - interval: 1m
+    input_series:
+      - series: 'up{job="taxi-api", instance="api:8000"}'
+        values: "1 1 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: TaxiApiDown
+        exp_alerts: []                 # down for 0 minutes: not yet
+      - eval_time: 4m
+        alertname: TaxiApiDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: taxi-api, instance: "api:8000"}
+            exp_annotations:
+              summary: "The prediction API is not answering"
+              description: "Prometheus could not read api:8000/metrics for over 1 minute."
+
+  # 10% of predictions fail (6 of 60 per minute): TaxiApiErrors fires; 422s are NOT errors
+  - interval: 1m
+    input_series:
+      - series: 'taxi_api_requests_total{method="POST", path="/predict", status="200"}'
+        values: "0+54x20"
+      - series: 'taxi_api_requests_total{method="POST", path="/predict", status="500"}'
+        values: "0+6x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TaxiApiErrors
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Over 5% of predictions fail"
+              description: "10% of /predict requests answered with a server error."
+      - eval_time: 15m
+        alertname: TaxiApiBadRequests
+        exp_alerts: []
+
+  # A healthy API: lots of good requests, a few invalid ones (2%) -> no alert at all
+  - interval: 1m
+    input_series:
+      - series: 'up{job="taxi-api", instance="api:8000"}'
+        values: "1x20"
+      - series: 'taxi_api_requests_total{method="POST", path="/predict", status="200"}'
+        values: "0+98x20"
+      - series: 'taxi_api_requests_total{method="POST", path="/predict", status="422"}'
+        values: "0+2x20"
+    alert_rule_test:
+      - {eval_time: 15m, alertname: TaxiApiDown, exp_alerts: []}
+      - {eval_time: 15m, alertname: TaxiApiErrors, exp_alerts: []}
+      - {eval_time: 15m, alertname: TaxiApiBadRequests, exp_alerts: []}
+
+  # A caller sends broken data: 30% rejected (422) -> TaxiApiBadRequests after 10 minutes
+  - interval: 1m
+    input_series:
+      - series: 'taxi_api_requests_total{method="POST", path="/predict", status="200"}'
+        values: "0+70x30"
+      - series: 'taxi_api_requests_total{method="POST", path="/predict", status="422"}'
+        values: "0+30x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: TaxiApiBadRequests
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Many prediction requests are invalid"
+              description: "30% of /predict requests were rejected as invalid (422)."
+
+  # Slow answers: every request takes 0.5-1 s -> p95 above 0.5 s -> TaxiApiSlow
+  - interval: 1m
+    input_series:
+      - series: 'taxi_api_request_duration_seconds_bucket{method="POST", path="/predict", le="0.5"}'
+        values: "0x20"
+      - series: 'taxi_api_request_duration_seconds_bucket{method="POST", path="/predict", le="1"}'
+        values: "0+60x20"
+      - series: 'taxi_api_request_duration_seconds_bucket{method="POST", path="/predict", le="+Inf"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TaxiApiSlow
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "Predictions are slow"
+              description: "95% of /predict answers took up to 975ms (limit 0.5 s)."

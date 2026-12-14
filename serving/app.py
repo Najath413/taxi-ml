@@ -6,6 +6,7 @@
     GET  /health    is it up, with a model loaded? (Docker / Kubernetes ask this)
     GET  /model     which model is serving: name, alias, version, run id
     POST /reload    load the CURRENT @production again (after register.py promoted a new one)
+    GET  /metrics   numbers for Prometheus: requests, errors, speed, predictions (serving/metrics.py)
     GET  /docs      interactive documentation, made automatically by FastAPI
 
 At startup it loads models:/taxi-duration@production from MLflow. If that fails, the app does not
@@ -17,14 +18,18 @@ Run on the laptop (MLflow running):   uvicorn serving.app:app --port 8000
 from __future__ import annotations
 
 import socket
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 import pandas as pd
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
+from starlette.routing import Match
 
+from serving import metrics
 from serving.model import LoadedModel, load_production_model
 from src.prepare import FEATURES, MAX_DISTANCE_MILES, build_features
 from src.validate import ZONE_MAX, ZONE_MIN
@@ -70,12 +75,41 @@ def to_features(trip: Trip) -> pd.DataFrame:
 def create_app(load_model: Callable[[], LoadedModel] = load_production_model) -> FastAPI:
     """Build the app. Tests pass a fake load_model, so they run without MLflow."""
 
+    def load() -> LoadedModel:
+        m = load_model()
+        metrics.set_model(m.name, m.alias, m.version)
+        return m
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.model = load_model()  # at startup; an error here stops the app (fail fast)
+        app.state.model = load()  # at startup; an error here stops the app (fail fast)
         yield
 
     app = FastAPI(title="NYC taxi trip duration", version="1.0", lifespan=lifespan)
+
+    def route_of(request: Request) -> str:
+        """The endpoint's path as written in the code ("/predict"), not the URL that was asked for:
+        random URLs (scanners trying /wp-admin ...) all count as "other", so labels stay few."""
+        for route in app.router.routes:
+            if route.matches(request.scope)[0] == Match.FULL:
+                return route.path
+        return "other"
+
+    @app.middleware("http")
+    async def measure(request: Request, call_next):
+        """Runs around EVERY request: start a clock, let the endpoint answer, count and time it."""
+        path = route_of(request)
+        if path == "/metrics":  # Prometheus reading the numbers is not traffic
+            return await call_next(request)
+        start = time.perf_counter()
+        response = await call_next(request)
+        metrics.LATENCY.labels(request.method, path).observe(time.perf_counter() - start)
+        metrics.REQUESTS.labels(request.method, path, str(response.status_code)).inc()
+        return response
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     def model_info(request: Request) -> dict:
         m: LoadedModel = request.app.state.model
@@ -93,12 +127,14 @@ def create_app(load_model: Callable[[], LoadedModel] = load_production_model) ->
     def predict(trip: Trip, request: Request) -> Prediction:
         m: LoadedModel = request.app.state.model
         minutes = float(m.model.predict(to_features(trip))[0])
+        metrics.PREDICTED_MINUTES.observe(minutes)
+        metrics.TRIP_DISTANCE.observe(trip.trip_distance)
         return Prediction(duration_minutes=round(minutes, 2), model_name=m.name, model_version=m.version, run_id=m.run_id)
 
     @app.post("/reload")
     def reload(request: Request) -> dict:
         # Load first, then swap: requests keep using the old model until the new one is ready
-        request.app.state.model = load_model()
+        request.app.state.model = load()
         return model_info(request)
 
     return app

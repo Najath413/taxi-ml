@@ -16,6 +16,9 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
   - [x] AWS (Phase 5b, step 1): Terraform creates k3s on EC2 + S3 + ECR; the same manifests via Kustomize overlays (`overlays/local`, `overlays/aws`); the model is promoted laptop -> AWS registry ([infra/terraform/aws-k3s/README.md](infra/terraform/aws-k3s/README.md))
   - [x] AWS (Phase 5b, step 2): the same on Amazon EKS: managed control plane, 2 nodes in 2 zones, EBS disks, per-pod IAM roles (Pod Identity), an AWS load balancer ([infra/terraform/aws-eks/README.md](infra/terraform/aws-eks/README.md))
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
+  - [x] Part A: the API reports metrics (/metrics); Prometheus collects them and checks 4 tested alerts; a Grafana dashboard as code ([monitoring/README.md](monitoring/README.md))
+  - [ ] Part B: data drift and model quality per new month (Evidently)
+  - [ ] Part C: retrain automatically when drift is found (Airflow)
 - [ ] Phase 7 — Polish
 
 ## Data
@@ -144,7 +147,7 @@ taxi-mlops/
 ├── src/              # production code
 ├── pipelines/        # Airflow DAGs: taxi_training.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
-├── monitoring/       # Evidently, Grafana (Phase 6)
+├── monitoring/       # Prometheus (config, alerts + tests), Grafana (dashboard as code) (Phase 6)
 ├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws, eks) + mlflow/; kind cluster (Phase 5)
 ├── infra/terraform/  # AWS environments as code: aws-k3s (k3s on EC2), aws-eks (EKS); S3, ECR, IAM (Phase 5b)
 ├── tests/

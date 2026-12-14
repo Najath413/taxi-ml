@@ -6,8 +6,10 @@
 #   mlflow        tracking server + model registry; model files go to s3://mlflow
 #   airflow       runs the training pipeline (pipelines/taxi_training.py); UI at http://localhost:8080
 #   api           prediction API serving models:/taxi-duration@production; http://localhost:8000/docs
+#   prometheus    reads the API's /metrics every 15 s, keeps the history, checks alert rules; http://localhost:9090
+#   grafana       dashboards on top of Prometheus; http://localhost:3000 (monitoring/grafana/)
 #
-# Later phases add Prometheus, Grafana here.
+# Monitoring only:  docker compose up -d api prometheus grafana   (starts MLflow + storage too)
 
 services:
   rustfs:
@@ -162,7 +164,48 @@ services:
       start_period: 60s # loading the model takes a little while at startup
     restart: unless-stopped # if loading fails (MLflow not ready), the app exits and Docker retries
 
+  # MONITORING (Phase 6). Both only on 127.0.0.1: reachable from this laptop, not from the network.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d   # keep 15 days of history
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro   # prometheus.yml + alerts.yml from git
+      - prometheus-data:/prometheus                  # the stored numbers survive restarts
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    container_name: grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Open the dashboards without logging in (read-only). To edit: log in as admin
+      # (password GRAFANA_ADMIN_PASSWORD from .env, else "admin" and Grafana asks for a new one).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/taxi-api.json
+      # No "phone home": usage statistics, update checks, news feed
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro   # data source + dashboard list
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro       # the dashboards (JSON, from git)
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
 volumes:
   mlflow-data:
   rustfs-data:
   airflow-data:
+  prometheus-data:
+  grafana-data:
