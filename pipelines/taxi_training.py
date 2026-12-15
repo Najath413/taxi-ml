@@ -65,7 +65,7 @@ with DAG(
     dag_id="taxi_training",
     description="download → validate → version → prepare → tune → register",
     doc_md=__doc__,
-    schedule=None,  # started by hand for now; Phase 6: started when drift is detected
+    schedule=None,  # started by hand, or by taxi_monitoring when a new month needs retraining
     start_date=datetime(2025, 1, 1),
     catchup=False,
     max_active_runs=1,  # never two trainings at once: they'd overwrite each other's files
