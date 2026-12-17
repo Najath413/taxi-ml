@@ -132,8 +132,23 @@ people know something the numbers don't show yet.
 Problem found: tasks call Airflow's internal API with a 5 s timeout. On the busy laptop, "start
 taxi_training" took 5.2 s, so the call was retried although it had worked; the retry got "run
 already exists" and the task failed (training itself ran fine). Fix: `AIRFLOW__WORKERS__EXECUTION_API_TIMEOUT: "30"`
-in docker-compose.yml. Memory: Airflow training + MLflow + RustFS + API need most of Docker's 3.5 GB;
-close other apps before a retraining run, or stop the API (reload_api is then skipped).
+in docker-compose.yml. Memory: Airflow training + MLflow + RustFS + API needed most of that laptop's
+3.5 GB of Docker memory.
+
+### The full loop, on a machine with enough memory (2026-12-17)
+
+New Mac, Docker Desktop with 10 CPUs and ~7.75 GB: the whole stack runs at once (RustFS, MLflow
+with 2 workers, Airflow, API, Prometheus, Grafana), peak ~3.3 GB in use. Fresh start: the same data
+version (`dvc add` gave the same `data/raw.dvc`), then `taxi_training` with test month 2025-04 and
+20 trials -> v1 @production (RMSE 5.119 on April, the same as v5 on the old laptop).
+
+| Run | Monitor says | What happened |
+|---|---|---|
+| 2025-05, `force_retrain` | OK: error +3.6 % (5.300 vs 5.119), no drift; forced | `retrain` started `taxi_training` (test month May): challenger 5.174 vs v1 5.300 (+2.4 %) → **v2 @production**. `reload_api`: the running API switched to v2 at once. 2 min 16 s in all, training 1.5 min |
+| 2025-06 | OK: error −0.3 % vs May (v2), no drift | retrain + reload skipped |
+
+Every step of the loop has now run: monitor → needs_retraining → retrain → register → reload_api,
+with the API up the whole time.
 
 ## Tests and CI
 

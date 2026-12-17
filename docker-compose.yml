@@ -62,7 +62,9 @@ services:
       storage-init:
         condition: service_completed_successfully
     ports:
-      - "5000:5000" # UI + API at http://localhost:5000
+      # UI + API at http://localhost:5000. On a Mac, AirPlay Receiver already uses 5000: set
+      # MLFLOW_PORT=5050 in .env (and MLFLOW_TRACKING_URI=http://localhost:5050 for laptop scripts).
+      - "${MLFLOW_PORT:-5000}:5000"
     environment:
       MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
       AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
@@ -76,11 +78,11 @@ services:
       mlflow server
       --host 0.0.0.0
       --port 5000
-      --workers 1
+      --workers 2
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination s3://mlflow
       --serve-artifacts
-      --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000,host.docker.internal,host.docker.internal:5000
+      --allowed-hosts localhost,localhost:5000,localhost:${MLFLOW_PORT:-5000},127.0.0.1,127.0.0.1:5000,127.0.0.1:${MLFLOW_PORT:-5000},mlflow,mlflow:5000,host.docker.internal,host.docker.internal:5000
     # allowed-hosts   = names MLflow answers to. It rejects other Host headers (403) to block
     #                   "DNS rebinding" attacks; the default is only localhost/IPs, so containers
     #                   calling http://mlflow:5000 (Airflow, the API) must be listed.
@@ -89,9 +91,10 @@ services:
     # backend store   = database of runs: parameters, metrics, tags (SQLite file here, Postgres in a company)
     # artifacts       = files: the saved models -> s3://mlflow in RustFS (real S3 in the cloud)
     # serve-artifacts = clients upload model files THROUGH the server, so they never need S3 credentials
-    # workers 1       = request-handling processes (default 4). Each one is a full copy of MLflow
-    #                   in memory (~0.8 GB). Docker has only ~3.5 GB on this laptop and Airflow needs
-    #                   room too; one worker is plenty for one user. (With 4, a worker died mid-request.)
+    # workers 2       = request-handling processes (default 4). Each one is a full copy of MLflow
+    #                   in memory (~0.8 GB). 2 lets Airflow, the API and the monitor talk to MLflow at
+    #                   the same time. With Docker at ~3.5 GB (old laptop) use 1: with 4, a worker died
+    #                   mid-request there. Needs ~8 GB of Docker memory for the whole stack.
     volumes:
       - mlflow-data:/mlflow # the SQLite database (and, before Phase 3, the model files)
     healthcheck:
@@ -120,7 +123,7 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/project/pipelines # our DAG files
       AIRFLOW__CORE__LOAD_EXAMPLES: "False" # skip Airflow's ~80 example DAGs (memory, clutter)
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
-      AIRFLOW__CORE__PARALLELISM: "2" # at most 2 tasks at once (memory)
+      AIRFLOW__CORE__PARALLELISM: "4" # at most 4 tasks at once (was 2 with Docker at ~3.5 GB)
       AIRFLOW__API__WORKERS: "1" # one web/API process (already the 3.4 default; pinned for memory)
       # Tasks talk to Airflow's API; the default 5 s timeout is too short on a busy laptop. A slow
       # "start taxi_training" call was retried after 5 s although it had worked, the retry got
