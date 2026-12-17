@@ -122,6 +122,10 @@ services:
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
       AIRFLOW__CORE__PARALLELISM: "2" # at most 2 tasks at once (memory)
       AIRFLOW__API__WORKERS: "1" # one web/API process (already the 3.4 default; pinned for memory)
+      # Tasks talk to Airflow's API; the default 5 s timeout is too short on a busy laptop. A slow
+      # "start taxi_training" call was retried after 5 s although it had worked, the retry got
+      # "already exists" and the task failed (taxi_monitoring, 2026-12-15).
+      AIRFLOW__WORKERS__EXECUTION_API_TIMEOUT: "30"
       # No login screen: every visitor is admin. OK only because the port is bound to 127.0.0.1 above.
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
       # For our scripts:

@@ -9,12 +9,15 @@
 | validate | data quality gate (src/validate.py) | **stops**: no conclusions from bad data |
 | version_data | `dvc add data/raw` + `dvc push`: the month becomes part of a data version | retried 2× (network) |
 | monitor | src/monitor.py: drift + real error of @production on the new month, report in MLflow | stops |
-| needs_retraining | reads the monitor's decision | "OK" → the rest is **skipped** (pink): nothing to do |
+| needs_retraining | reads the monitor's decision (or `force_retrain`) | "OK" → the rest is **skipped** (pink): nothing to do |
 | retrain | starts **taxi_training** with test_month = the new month, waits for it to finish | fails if training fails |
 | reload_api | asks the API to load @production again (`POST /reload`) | skipped if the API isn't running |
 
 Retraining is only a proposal: taxi_training's register step still keeps the current model unless
 the new one is at least 1% better on the new month.
+
+`force_retrain` (off by default) retrains even when the monitor says OK: to test the whole path, or
+when people know something the numbers don't show yet (e.g. new fares from next month).
 
 Trigger it with the month whose trips (with real durations) just became available, e.g. 2025-05.
 NYC publishes a month about 2 months later; a real setup would run this on a monthly schedule.
@@ -61,6 +64,7 @@ with DAG(
     max_active_runs=1,  # one month at a time: each may start a training
     params={
         "month": Param("2025-05", type="string", pattern=r"^\d{4}-\d{2}$", description="YYYY-MM: the new month to check."),
+        "force_retrain": Param(False, type="boolean", description="Retrain even if the monitor says OK (testing, emergencies)."),
     },
     tags=["taxi", "monitoring"],
 ) as dag:
@@ -78,6 +82,9 @@ with DAG(
         print(f"  RMSE {result['rmse']} vs {result['rmse_reference']} ({result['error_increase']:+.1%})")
         print(f"  drifted columns: {result['drifted'] or 'none'}")
         print("  RETRAIN: " + "; ".join(result["reasons"]) if result["retrain"] else "  OK: no retraining needed")
+        if context["params"]["force_retrain"] and not result["retrain"]:
+            print("  force_retrain is on: retraining anyway")
+            return True
         return result["retrain"]
 
     retrain = TriggerDagRunOperator(

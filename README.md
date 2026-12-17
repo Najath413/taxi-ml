@@ -18,7 +18,7 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
 - [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
   - [x] Part A: the API reports metrics (/metrics); Prometheus collects them and checks 4 tested alerts; a Grafana dashboard as code ([monitoring/README.md](monitoring/README.md))
   - [x] Part B: data drift and real error per new month (Evidently report + MLflow, retrain rule: `src/monitor.py`)
-  - [ ] Part C: retrain automatically when drift is found (Airflow)
+  - [x] Part C: Airflow DAG `taxi_monitoring` checks each new month and starts `taxi_training` when needed; the API reloads the winner
 - [ ] Phase 7 — Polish
 
 ## Data
@@ -64,6 +64,14 @@ plan_months → download → validate → version_data → prepare → tune → 
 A failed step stops everything after it (e.g. bad data never reaches training).
 From a terminal instead: `docker compose exec airflow airflow dags trigger taxi_training`.
 Airflow needs ~1.2 GB of Docker memory on top of MLflow and RustFS.
+
+When a new month arrives, trigger **taxi_monitoring** with that month instead (Phase 6): it checks
+drift and the real error, and only when needed starts taxi_training and reloads the API
+([monitoring/README.md](monitoring/README.md#part-c-the-automatic-loop-airflow)):
+
+```
+download → validate → version_data → monitor → needs_retraining → retrain → reload_api
+```
 
 Data is versioned with DVC; the files live in the `dvc` bucket, Git only stores `data/raw.dvc`:
 
@@ -145,7 +153,7 @@ taxi-mlops/
 │   └── processed/
 ├── notebooks/        # exploration only
 ├── src/              # production code
-├── pipelines/        # Airflow DAGs: taxi_training.py
+├── pipelines/        # Airflow DAGs: taxi_training.py, taxi_monitoring.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
 ├── monitoring/       # Prometheus (config, alerts + tests), Grafana (dashboard as code) (Phase 6)
 ├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws, eks) + mlflow/; kind cluster (Phase 5)

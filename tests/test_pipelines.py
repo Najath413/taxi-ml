@@ -59,3 +59,10 @@ def test_each_dag_runs_one_at_a_time():
     for path in PIPELINES.glob("taxi_*.py"):
         (dag,) = calls(path, "DAG")
         assert ast.literal_eval(keyword(dag, "max_active_runs")) == 1, path.name
+
+
+def test_force_retrain_exists_and_is_off_by_default():
+    (dag,) = calls(PIPELINES / "taxi_monitoring.py", "DAG")
+    params = keyword(dag, "params")
+    force = dict(zip((ast.literal_eval(k) for k in params.keys), params.values, strict=True))["force_retrain"]
+    assert ast.literal_eval(force.args[0]) is False, "an automatic pipeline must not retrain every month by default"

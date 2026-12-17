@@ -100,6 +100,41 @@ model (shorter trips are easier); the other direction triggers the error rule.
 - Evidently sends anonymous usage data by default; `DO_NOT_TRACK=1` is set before it's imported
   (it only sends from its UI service, which we don't run; a test checks the setting).
 
+## Part C: the automatic loop (Airflow)
+
+`pipelines/taxi_monitoring.py`, triggered with the month that just became available (param `month`):
+
+```
+download → validate → version_data → monitor → needs_retraining ─┬─ OK      → retrain, reload_api skipped
+                                                                  └─ RETRAIN → retrain → reload_api
+```
+
+| Task | Does |
+|---|---|
+| download / validate / version_data | get the month, check its quality (stop on bad data), add it to the DVC data version |
+| monitor | `src/monitor.py` (Part B): drift + real error of @production on the month |
+| needs_retraining | reads `reports/monitoring/<month>.json`; "OK" skips the rest (pink in the UI) |
+| retrain | starts `taxi_training` with `test_month` = the month, waits for it; its register step still needs +1 % |
+| reload_api | `POST /reload` so the API serves the new @production at once; skipped if the API isn't running |
+
+`force_retrain` (off by default) retrains even when the monitor says OK: to test the path, or when
+people know something the numbers don't show yet.
+
+### Results (model v5, reference April 2025)
+
+| Run | Monitor says | What happened |
+|---|---|---|
+| 2025-05 | OK: error +3.6 %, no drift | retrain + reload skipped, 3 min 51 s |
+| 2025-06 | OK: error +3.0 %, no drift | retrain + reload skipped, ~2.5 min |
+| 2025-05, `force_retrain` | OK, forced | training started; challenger 5.171 vs v5 5.300 on May (+2.4 %) → **v6 @production**. But the `retrain` task failed: see below |
+| 2025-05, `force_retrain`, after the fix | | not finished: the laptop ran out of memory (0.4 of 7.3 GB free) during training. To test again |
+
+Problem found: tasks call Airflow's internal API with a 5 s timeout. On the busy laptop, "start
+taxi_training" took 5.2 s, so the call was retried although it had worked; the retry got "run
+already exists" and the task failed (training itself ran fine). Fix: `AIRFLOW__WORKERS__EXECUTION_API_TIMEOUT: "30"`
+in docker-compose.yml. Memory: Airflow training + MLflow + RustFS + API need most of Docker's 3.5 GB;
+close other apps before a retraining run, or stop the API (reload_api is then skipped).
+
 ## Tests and CI
 
 - `tests/test_monitoring.py`: every metric used by the dashboard or the alerts exists in
@@ -107,6 +142,8 @@ model (shorter trips are easier); the other direction triggers the error rule.
   every alert has a severity, a description, a `for:` and a test where it fires.
 - `tests/test_monitor.py`: same trips = no drift; longer trips + a new rush hour = drift in exactly
   those 2 columns; the error charts are in the report; the retrain rule in 4 cases.
+- `tests/test_pipelines.py`: the two DAGs fit together (DAG id, `test_month`, report path and fields
+  read by `needs_retraining`), each runs one at a time, `force_retrain` is off by default.
 - CI job "Check monitoring config": `promtool check config` + `promtool test rules`.
 
 ## Simpler than production
