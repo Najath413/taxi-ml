@@ -6,8 +6,10 @@
 #   mlflow        tracking server + model registry; model files go to s3://mlflow
 #   airflow       runs the training pipeline (pipelines/taxi_training.py); UI at http://localhost:8080
 #   api           prediction API serving models:/taxi-duration@production; http://localhost:8000/docs
+#   prometheus    reads the API's /metrics every 15 s, keeps the history, checks alert rules; http://localhost:9090
+#   grafana       dashboards on top of Prometheus; http://localhost:3000 (monitoring/grafana/)
 #
-# Later phases add Prometheus, Grafana here.
+# Monitoring only:  docker compose up -d api prometheus grafana   (starts MLflow + storage too)
 
 services:
   rustfs:
@@ -60,7 +62,9 @@ services:
       storage-init:
         condition: service_completed_successfully
     ports:
-      - "5000:5000" # UI + API at http://localhost:5000
+      # UI + API at http://localhost:5000. On a Mac, AirPlay Receiver already uses 5000: set
+      # MLFLOW_PORT=5050 in .env (and MLFLOW_TRACKING_URI=http://localhost:5050 for laptop scripts).
+      - "${MLFLOW_PORT:-5000}:5000"
     environment:
       MLFLOW_S3_ENDPOINT_URL: http://rustfs:9000
       AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
@@ -74,11 +78,11 @@ services:
       mlflow server
       --host 0.0.0.0
       --port 5000
-      --workers 1
+      --workers 2
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination s3://mlflow
       --serve-artifacts
-      --allowed-hosts localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,mlflow,mlflow:5000,host.docker.internal,host.docker.internal:5000
+      --allowed-hosts localhost,localhost:5000,localhost:${MLFLOW_PORT:-5000},127.0.0.1,127.0.0.1:5000,127.0.0.1:${MLFLOW_PORT:-5000},mlflow,mlflow:5000,host.docker.internal,host.docker.internal:5000
     # allowed-hosts   = names MLflow answers to. It rejects other Host headers (403) to block
     #                   "DNS rebinding" attacks; the default is only localhost/IPs, so containers
     #                   calling http://mlflow:5000 (Airflow, the API) must be listed.
@@ -87,9 +91,10 @@ services:
     # backend store   = database of runs: parameters, metrics, tags (SQLite file here, Postgres in a company)
     # artifacts       = files: the saved models -> s3://mlflow in RustFS (real S3 in the cloud)
     # serve-artifacts = clients upload model files THROUGH the server, so they never need S3 credentials
-    # workers 1       = request-handling processes (default 4). Each one is a full copy of MLflow
-    #                   in memory (~0.8 GB). Docker has only ~3.5 GB on this laptop and Airflow needs
-    #                   room too; one worker is plenty for one user. (With 4, a worker died mid-request.)
+    # workers 2       = request-handling processes (default 4). Each one is a full copy of MLflow
+    #                   in memory (~0.8 GB). 2 lets Airflow, the API and the monitor talk to MLflow at
+    #                   the same time. With Docker at ~3.5 GB (old laptop) use 1: with 4, a worker died
+    #                   mid-request there. Needs ~8 GB of Docker memory for the whole stack.
     volumes:
       - mlflow-data:/mlflow # the SQLite database (and, before Phase 3, the model files)
     healthcheck:
@@ -118,8 +123,12 @@ services:
       AIRFLOW__CORE__DAGS_FOLDER: /opt/project/pipelines # our DAG files
       AIRFLOW__CORE__LOAD_EXAMPLES: "False" # skip Airflow's ~80 example DAGs (memory, clutter)
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
-      AIRFLOW__CORE__PARALLELISM: "2" # at most 2 tasks at once (memory)
+      AIRFLOW__CORE__PARALLELISM: "4" # at most 4 tasks at once (was 2 with Docker at ~3.5 GB)
       AIRFLOW__API__WORKERS: "1" # one web/API process (already the 3.4 default; pinned for memory)
+      # Tasks talk to Airflow's API; the default 5 s timeout is too short on a busy laptop. A slow
+      # "start taxi_training" call was retried after 5 s although it had worked, the retry got
+      # "already exists" and the task failed (taxi_monitoring, 2026-12-15).
+      AIRFLOW__WORKERS__EXECUTION_API_TIMEOUT: "30"
       # No login screen: every visitor is admin. OK only because the port is bound to 127.0.0.1 above.
       AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "True"
       # For our scripts:
@@ -162,7 +171,48 @@ services:
       start_period: 60s # loading the model takes a little while at startup
     restart: unless-stopped # if loading fails (MLflow not ready), the app exits and Docker retries
 
+  # MONITORING (Phase 6). Both only on 127.0.0.1: reachable from this laptop, not from the network.
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d   # keep 15 days of history
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro   # prometheus.yml + alerts.yml from git
+      - prometheus-data:/prometheus                  # the stored numbers survive restarts
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    container_name: grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      # Open the dashboards without logging in (read-only). To edit: log in as admin
+      # (password GRAFANA_ADMIN_PASSWORD from .env, else "admin" and Grafana asks for a new one).
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/taxi-api.json
+      # No "phone home": usage statistics, update checks, news feed
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro   # data source + dashboard list
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro       # the dashboards (JSON, from git)
+      - grafana-data:/var/lib/grafana
+    restart: unless-stopped
+
 volumes:
   mlflow-data:
   rustfs-data:
   airflow-data:
+  prometheus-data:
+  grafana-data:

@@ -65,13 +65,13 @@ with DAG(
     dag_id="taxi_training",
     description="download → validate → version → prepare → tune → register",
     doc_md=__doc__,
-    schedule=None,  # started by hand for now; Phase 6: started when drift is detected
+    schedule=None,  # started by hand, or by taxi_monitoring when a new month needs retraining
     start_date=datetime(2025, 1, 1),
     catchup=False,
     max_active_runs=1,  # never two trainings at once: they'd overwrite each other's files
     params={
         "test_month": Param("2025-03", type="string", pattern=r"^\d{4}-\d{2}$", description="YYYY-MM. Train = 2 months before, val = 1 before."),
-        "trials": Param(10, type="integer", minimum=1, maximum=100, description="How many settings Optuna tries."),
+        "trials": Param(20, type="integer", minimum=1, maximum=100, description="How many settings Optuna tries."),
     },
     tags=["taxi", "training"],
 ) as dag:

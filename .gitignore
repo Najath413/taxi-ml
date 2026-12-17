@@ -40,3 +40,6 @@ crash.log
 *.kubeconfig
 # a saved `terraform plan` (binary; can contain secrets)
 *.tfplan
+
+# Monitoring reports (Phase 6): rebuilt by python -m src.monitor, also logged to MLflow
+reports/

@@ -1,0 +1,11 @@
+# Grafana reads this at startup: "there is a Prometheus at http://prometheus:9090". Nothing to set
+# up by clicking, and a fresh Grafana (new laptop, new teammate) is ready at once.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus          # the dashboards refer to it by this id
+    type: prometheus
+    access: proxy            # Grafana's server asks Prometheus (the browser never talks to it)
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

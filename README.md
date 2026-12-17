@@ -15,7 +15,10 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
   - [x] Kubernetes: the API as 2 copies on a local 3-node kind cluster, with rolling updates, probes, rollback and a PDB; 6 failure scenarios tested ([infra/k8s/README.md](infra/k8s/README.md))
   - [x] AWS (Phase 5b, step 1): Terraform creates k3s on EC2 + S3 + ECR; the same manifests via Kustomize overlays (`overlays/local`, `overlays/aws`); the model is promoted laptop -> AWS registry ([infra/terraform/aws-k3s/README.md](infra/terraform/aws-k3s/README.md))
   - [x] AWS (Phase 5b, step 2): the same on Amazon EKS: managed control plane, 2 nodes in 2 zones, EBS disks, per-pod IAM roles (Pod Identity), an AWS load balancer ([infra/terraform/aws-eks/README.md](infra/terraform/aws-eks/README.md))
-- [ ] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
+- [x] Phase 6 — Monitoring + auto-retraining (Evidently, Prometheus, Grafana)
+  - [x] Part A: the API reports metrics (/metrics); Prometheus collects them and checks 4 tested alerts; a Grafana dashboard as code ([monitoring/README.md](monitoring/README.md))
+  - [x] Part B: data drift and real error per new month (Evidently report + MLflow, retrain rule: `src/monitor.py`)
+  - [x] Part C: Airflow DAG `taxi_monitoring` checks each new month and starts `taxi_training` when needed; the API reloads the winner (full loop tested: [monitoring/README.md](monitoring/README.md#the-full-loop-on-a-machine-with-enough-memory-2026-12-17))
 - [ ] Phase 7 — Polish
 
 ## Data
@@ -33,6 +36,7 @@ Needs Python 3.12 and Docker. Start the services first:
 ```bash
 cp .env.example .env     # then set your own STORAGE_SECRET_KEY (Windows: Copy-Item .env.example .env)
 docker compose up -d     # RustFS (S3) :9000/:9001 · MLflow :5000 · Airflow :8080 · API :8000
+                         # macOS: AirPlay Receiver uses port 5000; set MLFLOW_PORT=5050 in .env
 ```
 
 ### Get a prediction
@@ -60,7 +64,16 @@ plan_months → download → validate → version_data → prepare → tune → 
 
 A failed step stops everything after it (e.g. bad data never reaches training).
 From a terminal instead: `docker compose exec airflow airflow dags trigger taxi_training`.
-Airflow needs ~1.2 GB of Docker memory on top of MLflow and RustFS.
+The whole stack (with the API, Prometheus and Grafana) uses ~3.3 GB while training: give Docker ~8 GB.
+With less (the old laptop had 3.5 GB), set MLflow to `--workers 1` and stop the API during training.
+
+When a new month arrives, trigger **taxi_monitoring** with that month instead (Phase 6): it checks
+drift and the real error, and only when needed starts taxi_training and reloads the API
+([monitoring/README.md](monitoring/README.md#part-c-the-automatic-loop-airflow)):
+
+```
+download → validate → version_data → monitor → needs_retraining → retrain → reload_api
+```
 
 Data is versioned with DVC; the files live in the `dvc` bucket, Git only stores `data/raw.dvc`:
 
@@ -142,9 +155,9 @@ taxi-mlops/
 │   └── processed/
 ├── notebooks/        # exploration only
 ├── src/              # production code
-├── pipelines/        # Airflow DAGs: taxi_training.py
+├── pipelines/        # Airflow DAGs: taxi_training.py, taxi_monitoring.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
-├── monitoring/       # Evidently, Grafana (Phase 6)
+├── monitoring/       # Prometheus (config, alerts + tests), Grafana (dashboard as code) (Phase 6)
 ├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws, eks) + mlflow/; kind cluster (Phase 5)
 ├── infra/terraform/  # AWS environments as code: aws-k3s (k3s on EC2), aws-eks (EKS); S3, ECR, IAM (Phase 5b)
 ├── tests/

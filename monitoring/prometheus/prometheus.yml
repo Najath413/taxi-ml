@@ -1,0 +1,17 @@
+# PROMETHEUS: every 15 s it reads (= "scrapes") the /metrics page of each target and stores the
+# numbers with a timestamp, so it can answer "requests per second over the last hour?".
+# UI: http://localhost:9090   (Status -> Targets: is the API being read?   Alerts: what is firing?)
+global:
+  scrape_interval: 15s       # how often to read each target
+  evaluation_interval: 15s   # how often to check the alert rules
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: taxi-api
+    static_configs:
+      - targets: ["api:8000"]   # the API container (Docker Compose name), page /metrics
+  - job_name: prometheus        # Prometheus watches itself too
+    static_configs:
+      - targets: ["localhost:9090"]

@@ -8,7 +8,7 @@
 #   │ lint + test  │──►│ build API image  │──►│ push image to ghcr.io (CD)    │
 #   └──────────────┘   │ + smoke test     │   │ tagged with the commit id     │
 #                      └──────────────────┘   └───────────────────────────────┘
-#   in parallel: Kubernetes manifests on a kind cluster, Terraform fmt/validate, Trivy scan
+#   in parallel: Kubernetes manifests on a kind cluster, Terraform fmt/validate, Trivy scan, promtool
 name: CI
 
 on:
@@ -139,6 +139,24 @@ jobs:
         run: >-
           docker run --rm -v "$PWD/rendered:/src:ro" -w /src "$TRIVY" config
           --exit-code 1 --severity HIGH,CRITICAL .
+
+  # Prometheus' own checker (promtool) from the official image, pinned by digest: is the config
+  # valid, and does every alert fire exactly when monitoring/prometheus/alerts_test.yml expects?
+  monitoring:
+    name: Check monitoring config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PROMETHEUS: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Check prometheus.yml and alerts.yml
+        run: docker run --rm -v "$PWD/monitoring/prometheus:/p:ro" -w /p --entrypoint promtool "$PROMETHEUS" check config prometheus.yml
+
+      - name: Test the alert rules
+        run: docker run --rm -v "$PWD/monitoring/prometheus:/p:ro" -w /p --entrypoint promtool "$PROMETHEUS" test rules alerts_test.yml
 
   build-api:
     name: Build and check the API image

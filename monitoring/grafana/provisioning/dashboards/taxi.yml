@@ -1,0 +1,11 @@
+# Grafana loads every dashboard JSON from /etc/grafana/dashboards (= monitoring/grafana/dashboards).
+# Changed in Grafana's UI? Export the JSON (Share -> Export) into that folder, or the change is
+# lost at the next restart: git is the truth ("dashboards as code").
+apiVersion: 1
+providers:
+  - name: taxi
+    folder: Taxi MLOps
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards
