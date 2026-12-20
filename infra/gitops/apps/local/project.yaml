@@ -18,6 +18,8 @@ spec:
       namespace: taxi
     - server: https://kubernetes.default.svc
       namespace: monitoring
+    - server: https://kubernetes.default.svc   # the monitoring stack adds Services here to reach
+      namespace: kube-system                   # the kubelet's and CoreDNS's metrics
   # The monitoring stack installs cluster-wide objects (CRDs, ClusterRoles, webhooks).
   clusterResourceWhitelist:
     - group: "*"
