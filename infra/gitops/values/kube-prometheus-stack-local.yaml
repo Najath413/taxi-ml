@@ -1,0 +1,59 @@
+# Our settings for the kube-prometheus-stack chart on the laptop's kind cluster.
+# Only what differs from the chart's defaults; see all of them with
+#   helm show values prometheus-community/kube-prometheus-stack --version 96.9.1
+
+# Pick up EVERY ServiceMonitor and PrometheusRule in the cluster, not only the chart's own (by
+# default it only selects objects labelled release=monitoring). Teams add their own monitoring
+# next to their app; Prometheus finds it.
+prometheus:
+  prometheusSpec:
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 3d                  # a laptop: a few days of history are enough
+    resources:
+      requests: {cpu: 100m, memory: 400Mi}
+      limits: {memory: 1Gi}
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 128Mi}
+  # No receiver yet: firing alerts show in Alertmanager's UI. Production adds Slack/PagerDuty here.
+
+grafana:
+  # The admin password comes from a Secret that bootstrap-local.sh creates with a random value:
+  # never a password in Git, and no new random one on every Argo CD sync.
+  admin:
+    existingSecret: grafana-admin
+  grafana.ini:
+    auth.anonymous:                # look at dashboards without logging in, as in Docker Compose
+      enabled: true
+      org_role: Viewer
+    analytics:                     # no "phone home"
+      reporting_enabled: false
+      check_for_updates: false
+      check_for_plugin_updates: false
+    news:
+      news_feed_enabled: false
+    dashboards:                    # open on our dashboard (loaded by the sidecar into this folder)
+      default_home_dashboard_path: /tmp/dashboards/taxi-api.json
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 384Mi}
+
+# kind runs etcd, the scheduler, the controller manager and kube-proxy so that Prometheus can't
+# reach their metrics: scraping them would only produce false "target down" alerts here.
+# (EKS doesn't expose them either: AWS runs the control plane.)
+kubeEtcd: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeProxy: {enabled: false}
+defaultRules:
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeControllerManager: false
+    kubeProxy: false

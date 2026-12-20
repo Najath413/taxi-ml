@@ -1,0 +1,26 @@
+# An AppProject = a fence around a team's apps: which Git repos and chart repos they may deploy
+# from, and where to. In a company each team gets one, so team A can't deploy into team B's
+# namespaces. Here: one project for this repo's apps.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: taxi
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"    # create the fence before the apps that use it
+spec:
+  description: Taxi trip duration API and its monitoring
+  sourceRepos:
+    - https://github.com/Najath413/taxi-ml.git
+    - https://prometheus-community.github.io/helm-charts
+  destinations:
+    - server: https://kubernetes.default.svc   # this cluster only
+      namespace: taxi
+    - server: https://kubernetes.default.svc
+      namespace: monitoring
+    - server: https://kubernetes.default.svc   # the monitoring stack adds Services here to reach
+      namespace: kube-system                   # the kubelet's and CoreDNS's metrics
+  # The monitoring stack installs cluster-wide objects (CRDs, ClusterRoles, webhooks).
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"

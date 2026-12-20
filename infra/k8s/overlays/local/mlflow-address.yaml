@@ -1,9 +1,11 @@
 # A PATCH that adds one setting to base/configmap.yaml.
-# MLflow runs OUTSIDE the cluster, in Docker Compose. host.docker.internal is Docker Desktop's
-# name for the laptop, and MLflow's port 5000 is published there.
+# MLflow runs OUTSIDE the cluster, in Docker Compose. The compose container "mlflow" is also
+# attached to kind's Docker network (`docker network connect kind mlflow`, done by `make cluster`
+# and infra/gitops/bootstrap-local.sh), so the Pods reach it by name on its own port 5000.
+# Same address on every computer: no host port involved (macOS uses 5000 for AirPlay).
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: taxi-api-config
 data:
-  MLFLOW_TRACKING_URI: http://host.docker.internal:5000
+  MLFLOW_TRACKING_URI: http://mlflow:5000

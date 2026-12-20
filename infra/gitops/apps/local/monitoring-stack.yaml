@@ -1,0 +1,35 @@
+# Prometheus Operator + Prometheus + Alertmanager + Grafana + node/kube-state metrics: the
+# kube-prometheus-stack Helm chart, at a pinned version, with OUR settings from Git
+# (../../values/kube-prometheus-stack-local.yaml). Two sources: the chart repo, and this repo
+# for the values file ("$values").
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring-stack
+  namespace: argocd
+spec:
+  project: taxi
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 96.9.1
+      helm:
+        releaseName: monitoring
+        valueFiles:
+          - $values/infra/gitops/values/kube-prometheus-stack-local.yaml
+    - repoURL: https://github.com/Najath413/taxi-ml.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true       # the operator's CRDs are too big for client-side apply
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}

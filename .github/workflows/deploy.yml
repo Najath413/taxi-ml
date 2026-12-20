@@ -1,0 +1,139 @@
+# DEPLOY: put one version of the API into one environment. Started by hand:
+#   GitHub -> Actions -> Deploy -> Run workflow -> choose the environment and (optional) a commit id.
+#
+# It never touches a cluster. It WRITES the chosen version into Git
+# (infra/k8s/overlays/<env>/kustomization.yaml, newTag) and commits that to main. Argo CD, running
+# INSIDE the cluster, sees the commit and rolls the new version out ("GitOps", infra/gitops/README.md):
+#
+#   you: Run workflow ──► this job: checks + commit "Deploy <id> to <env>" ──► main
+#                                                                               │ Argo CD pulls (≤ 1 min)
+#                                                                               ▼
+#                                                      cluster: rolling update, copy by copy
+#
+# Why this way: the cluster's keys never leave the cluster (CI has none to leak), Git history is
+# the deploy log (who, what, when), and a rollback is just a Deploy of an older commit id.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy
+        type: choice
+        options: [local]       # eks comes with Phase 7 stage 2
+        default: local
+      version:
+        description: Commit id to deploy (empty = the newest main commit whose CI passed)
+        type: string
+        required: false
+        default: ""
+
+# Two deploys to the same environment wait for each other (never cancelled half-way).
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write      # commit the new version to main
+  packages: read       # check that the image exists on ghcr.io
+  actions: read        # find the newest main commit whose CI passed
+
+jobs:
+  deploy:
+    name: Deploy to ${{ inputs.environment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # A GitHub Environment: deploys are listed per environment on the repo page, and an environment
+    # can require an approval before the job starts (Settings -> Environments -> Required reviewers).
+    environment:
+      name: ${{ inputs.environment }}
+    env:
+      ENVIRONMENT: ${{ inputs.environment }}
+      REQUESTED: ${{ inputs.version }}
+      IMAGE: ghcr.io/najath413/taxi-ml/api
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get main (full history, to check the version is on main)
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      # Only code that reached main AND passed CI can be deployed: CI is what built and pushed its image.
+      - name: Choose the version
+        run: |
+          if [ -z "$REQUESTED" ]; then
+            version=$(gh run list --workflow CI --branch main --event push --status success --limit 1 --json headSha --jq '.[0].headSha')
+            [ -n "$version" ] || { echo "::error::no successful CI run on main yet"; exit 1; }
+          else
+            version=$(git rev-parse --verify --quiet "${REQUESTED}^{commit}") || { echo "::error::unknown commit: $REQUESTED"; exit 1; }
+          fi
+          git merge-base --is-ancestor "$version" origin/main || { echo "::error::$version is not on main: merge it first"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Deploying $version: $(git log -1 --format=%s "$version")"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check that the image exists
+        run: |
+          platforms=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{range .Manifest.Manifests}}{{.Platform.OS}}/{{.Platform.Architecture}} {{end}}' 2>/dev/null) \
+            || { echo "::error::no image $IMAGE:$VERSION: did CI finish on main for this commit?"; exit 1; }
+          echo "image platforms: ${platforms:-single-platform}"
+          case "$platforms" in
+            *linux/arm64*) ;;
+            *) echo "::warning::$VERSION has no linux/arm64 image: it won't start on an Apple Silicon kind cluster" ;;
+          esac
+
+      - name: Write the version into the environment's overlay
+        run: |
+          out=$(python3 infra/gitops/set_image.py "$ENVIRONMENT" "$VERSION")   # fails the step on error
+          read -r old new <<< "$out"
+          echo "OLD=$old" >> "$GITHUB_ENV"
+          if [ "$old" = "$new" ]; then echo "UNCHANGED=1" >> "$GITHUB_ENV"; fi
+          git diff
+
+      # The commit below skips CI (pushes made with GITHUB_TOKEN don't start workflows), so check
+      # the manifest rules here.
+      - name: Check the manifests
+        if: env.UNCHANGED != '1'
+        run: |
+          pip install --quiet pyyaml==6.0.4 pytest==9.2.0
+          python3 -m pytest -q tests/test_k8s_manifests.py tests/test_gitops.py
+
+      - name: Commit to main (Argo CD takes it from here)
+        if: env.UNCHANGED != '1'
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -am "Deploy ${VERSION:0:7} to $ENVIRONMENT" \
+            -m "Previous version: $OLD" -m "Started by $ACTOR from the Deploy workflow (run $GITHUB_RUN_ID)."
+          for attempt in 1 2 3; do       # someone else pushed meanwhile: replay on top and retry
+            git push origin HEAD:main && exit 0
+            git pull --rebase -q origin main
+          done
+          exit 1
+
+      - name: Summary
+        run: |
+          {
+            echo "## Deploy to \`$ENVIRONMENT\`"
+            if [ "${UNCHANGED:-}" = "1" ]; then
+              echo "Already running \`$VERSION\`: nothing to do."
+            else
+              echo "| | |"
+              echo "|---|---|"
+              echo "| New version | \`$VERSION\` ($(git log -1 --format=%s "$VERSION")) |"
+              echo "| Previous | \`$OLD\` |"
+              echo "| Changes | $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$OLD...$VERSION |"
+              echo
+              echo "Argo CD applies it within about a minute. Watch: \`kubectl -n argocd get app taxi-api -w\`"
+              echo "Rollback: run Deploy again with version \`$OLD\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

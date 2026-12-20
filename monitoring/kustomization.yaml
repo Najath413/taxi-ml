@@ -1,0 +1,26 @@
+# Monitoring INSIDE Kubernetes (kind now, EKS later). Docker Compose keeps using prometheus/ and
+# grafana/ directly; this file turns the SAME config into Kubernetes objects for the
+# Prometheus Operator (kube-prometheus-stack, installed by Argo CD: infra/gitops/).
+#
+#   k8s/servicemonitor.yaml   "scrape every Pod behind the Service taxi-api" (no fixed address list)
+#   k8s/prometheusrule.yaml   the 4 alerts of prometheus/alerts.yml (tests/test_gitops.py keeps them equal)
+#   dashboard ConfigMap       grafana/dashboards/taxi-api.json; Grafana's sidecar loads every
+#                             ConfigMap labelled grafana_dashboard=1
+#
+# It sits in monitoring/ (not monitoring/k8s/) because Kustomize only reads files below its own
+# folder, and the dashboard JSON lives in grafana/dashboards/.
+#   kubectl kustomize monitoring      print the result
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - k8s/servicemonitor.yaml
+  - k8s/prometheusrule.yaml
+configMapGenerator:
+  - name: taxi-api-dashboard
+    files:
+      - grafana/dashboards/taxi-api.json
+    options:
+      disableNameSuffixHash: true   # a stable name: Grafana's sidecar watches it by label anyway
+      labels:
+        grafana_dashboard: "1"

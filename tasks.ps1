@@ -46,7 +46,12 @@ switch ($Task) {
     'notebook' { & .\.venv\Scripts\jupyter.exe lab }
 
     # ---- Kubernetes (local kind cluster; see infra/k8s/README.md) ----
-    'cluster'        { & $kind create cluster --config infra/k8s/kind-cluster.yaml --wait 240s }
+    'cluster' {
+        & $kind create cluster --config infra/k8s/kind-cluster.yaml --wait 240s
+        # The Pods reach MLflow (Docker Compose) as http://mlflow:5000: attach it to kind's network
+        docker network connect kind mlflow 2>$null
+        if ($LASTEXITCODE -ne 0) { Write-Host '(start MLflow, then: docker network connect kind mlflow)' }
+    }
     'cluster-delete' { & $kind delete cluster --name taxi }
     # Build the API image for the CURRENT commit and copy it into the cluster's nodes. The tag says
     # "this exact commit", so refuse when the files that go into the image have uncommitted changes.

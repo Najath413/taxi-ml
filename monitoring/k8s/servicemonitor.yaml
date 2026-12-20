@@ -1,0 +1,21 @@
+# Tells the Prometheus Operator what to scrape. Instead of a fixed address (api:8000 in Compose),
+# it follows the Service taxi-api: every READY Pod behind it is scraped, so new copies, rolling
+# updates and moved Pods are picked up by themselves (Kubernetes service discovery).
+# The job label becomes the Service name, "taxi-api": the same as in Compose, so the alerts and
+# the dashboard work unchanged.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: taxi-api
+  labels:
+    app.kubernetes.io/part-of: taxi-mlops
+spec:
+  namespaceSelector:
+    matchNames: [taxi]           # the API runs in namespace taxi (infra/k8s/base/namespace.yaml)
+  selector:
+    matchLabels:
+      app: taxi-api              # the Service's label (not part-of: MLflow's Service on EKS has that too)
+  endpoints:
+    - port: http                 # the Service port's name (infra/k8s/base/service.yaml)
+      path: /metrics
+      interval: 15s              # as in prometheus/prometheus.yml

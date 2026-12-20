@@ -1,8 +1,9 @@
 # Kubernetes: the prediction API on a local cluster
 
 The API runs as **2 copies** on a local Kubernetes cluster made by [kind](https://kind.sigs.k8s.io/)
-(each node is a Docker container). MLflow and RustFS stay in Docker Compose. The API reaches them
-through `host.docker.internal`.
+(each node is a Docker container). MLflow and RustFS stay in Docker Compose. The API reaches MLflow
+as `http://mlflow:5000`: the compose container also joins kind's Docker network (`make cluster`).
+Since Phase 7, Argo CD deploys these manifests from Git ([../gitops/README.md](../gitops/README.md)).
 
 ```
 ┌──── kind cluster "taxi" (Kubernetes 1.37) ─────────────┐        ┌── Docker Compose ──┐
@@ -17,6 +18,7 @@ through `host.docker.internal`.
 | `kind-cluster.yaml` | The cluster: 1 control plane + 2 workers, node image pinned by digest, port 30080 published on 127.0.0.1 |
 | `base/` | What **every** environment shares (`base/kustomization.yaml` lists the files): |
 | `base/namespace.yaml` | Namespace `taxi` |
+| `base/serviceaccount.yaml` | The API's own identity, with no Kubernetes API token in its Pods |
 | `base/configmap.yaml` | Settings that are the same everywhere: model name and alias |
 | `base/deployment.yaml` | 2 copies, rolling updates without downtime, probes, resources, security, spread over nodes |
 | `base/service.yaml` | One stable address in front of the ready copies (ClusterIP: inside the cluster only) |
@@ -24,7 +26,8 @@ through `host.docker.internal`.
 | `overlays/local/` | What is **different on the laptop**: |
 | `overlays/local/kustomization.yaml` | Starts from `base/`, applies the patches below, sets **the image version** (a commit id) |
 | `overlays/local/service-nodeport.yaml` | Patch: Service type NodePort 30080, so the laptop can reach it |
-| `overlays/local/mlflow-address.yaml` | Patch: adds the MLflow address (`host.docker.internal:5000`) |
+| `overlays/local/mlflow-address.yaml` | Patch: adds the MLflow address (`http://mlflow:5000`, the compose container on kind's network) |
+| `overlays/local/serviceaccount.yaml` | Patch: the pull secret `ghcr-pull` for the private ghcr.io image (the Secret itself is not in Git) |
 | `overlays/aws/` | What is **different in AWS** (k3s on EC2, `infra/terraform/aws-k3s/`): |
 | `overlays/aws/kustomization.yaml` | Base + MLflow + Ingress; images from ECR, this environment's versions |
 | `overlays/aws/mlflow-storage.yaml` | ConfigMap `mlflow-config`: MLflow's S3 bucket in this environment |
@@ -45,7 +48,7 @@ per place would drift apart, so the files are split:
 
 ```
 base/              the shared truth: Deployment, Service, PDB, probes, security, model name
-overlays/local/    = base + "NodePort 30080" + "MLflow at host.docker.internal" + image version
+overlays/local/    = base + "NodePort 30080" + "MLflow at mlflow:5000" + pull secret + image version
 overlays/aws/      = base + "Ingress"        + mlflow/ + "bucket taxi-k3s-..." + image versions (ECR)
 overlays/eks/      = base + "LoadBalancer"   + mlflow/ + "bucket taxi-eks-..." + "EBS disks" + image versions
 ```

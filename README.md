@@ -19,7 +19,9 @@ experiment tracking, data versioning, orchestrated training, CI/CD, Kubernetes s
   - [x] Part A: the API reports metrics (/metrics); Prometheus collects them and checks 4 tested alerts; a Grafana dashboard as code ([monitoring/README.md](monitoring/README.md))
   - [x] Part B: data drift and real error per new month (Evidently report + MLflow, retrain rule: `src/monitor.py`)
   - [x] Part C: Airflow DAG `taxi_monitoring` checks each new month and starts `taxi_training` when needed; the API reloads the winner (full loop tested: [monitoring/README.md](monitoring/README.md#the-full-loop-on-a-machine-with-enough-memory-2026-12-17))
-- [ ] Phase 7 — Polish
+- [ ] Phase 7 — Production-style delivery
+  - [x] Step 1: GitOps with Argo CD on kind: a **Deploy** button in GitHub Actions writes the version into Git, Argo CD rolls it out and self-heals; kube-prometheus-stack in the cluster finds the API Pods by itself; multi-arch images ([infra/gitops/README.md](infra/gitops/README.md))
+  - [ ] Step 2: the same on EKS: GitHub → AWS login without keys (OIDC), images in ECR, Prometheus + Grafana on EKS
 
 ## Data
 
@@ -145,6 +147,20 @@ Run `lint` and `test` before pushing to catch problems before CI does.
 
 Requirements, the 6 failure scenarios and what they showed: [infra/k8s/README.md](infra/k8s/README.md).
 
+### GitOps (Argo CD) and deploys
+
+Since Phase 7 the cluster follows Git: Argo CD runs in it and applies whatever main says.
+
+```bash
+docker compose up -d mlflow     # the API loads its model from here
+make gitops                     # once: kind cluster + Argo CD + the root app (Windows: WSL or Git Bash)
+make pull-secret                # once: a read:packages token, so the cluster can pull the private image
+```
+
+Deploy: GitHub → **Actions** → **Deploy** → Run workflow (environment, commit id). Rollback: the same with
+an older commit id. Argo CD, Grafana and Prometheus in the cluster, and how companies do it:
+[infra/gitops/README.md](infra/gitops/README.md).
+
 ## Project structure
 
 ```
@@ -157,15 +173,17 @@ taxi-mlops/
 ├── src/              # production code
 ├── pipelines/        # Airflow DAGs: taxi_training.py, taxi_monitoring.py
 ├── serving/          # prediction API: app.py (FastAPI), model.py (load @production from MLflow)
-├── monitoring/       # Prometheus (config, alerts + tests), Grafana (dashboard as code) (Phase 6)
+├── monitoring/       # Prometheus (config, alerts + tests), Grafana (dashboard as code) (Phase 6); k8s/ for the cluster (Phase 7)
 ├── infra/k8s/        # Kubernetes: base/ (shared) + overlays/<env>/ (local, aws, eks) + mlflow/; kind cluster (Phase 5)
 ├── infra/terraform/  # AWS environments as code: aws-k3s (k3s on EC2), aws-eks (EKS); S3, ECR, IAM (Phase 5b)
+├── infra/gitops/     # Argo CD: its install, the apps per environment, monitoring-stack values (Phase 7)
 ├── tests/
 ├── docker/           # custom images: mlflow (+ boto3), airflow (+ ML packages), api (self-contained)
 ├── requirements.txt          # pipeline packages, exact versions (laptop AND Airflow image)
 ├── requirements-serving.txt  # the API's smaller set (API image)
 ├── requirements-dev.txt      # + notebooks, tests, lint, API (laptop and CI)
 ├── pyproject.toml            # tool settings: pytest, ruff
-├── .github/workflows/ci.yml  # CI/CD: lint, test, build and publish the API image
+├── .github/workflows/ci.yml  # CI/CD: lint, test, build and publish the API image (amd64 + arm64)
+├── .github/workflows/deploy.yml  # the Deploy button: writes the version into Git for Argo CD
 └── docker-compose.yml  # local services: RustFS (S3), MLflow, Airflow, API
 ```
