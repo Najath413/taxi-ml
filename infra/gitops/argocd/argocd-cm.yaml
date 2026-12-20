@@ -1,0 +1,11 @@
+# Argo CD's settings (a PATCH on the argocd-cm ConfigMap from the official manifest).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+data:
+  # How often Argo CD asks Git "anything new?" (default 3 min). GitHub can't call a laptop, so
+  # there's no webhook here: 60 s keeps the wait short. On EKS a GitHub webhook makes it instant.
+  timeout.reconciliation: 60s
+  # No usage statistics or other calls home
+  statusbadge.enabled: "false"

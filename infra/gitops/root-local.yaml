@@ -1,0 +1,20 @@
+# The ROOT app ("app of apps"): the only thing applied by hand (bootstrap-local.sh). It deploys
+# every file in apps/local/, and those deploy everything else. New app = new file in apps/local/.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root-local
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Najath413/taxi-ml.git
+    targetRevision: main
+    path: infra/gitops/apps/local
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

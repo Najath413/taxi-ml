@@ -77,6 +77,20 @@ jobs:
           for env in infra/k8s/overlays/*/; do echo "--- $env"; kubectl apply -k "$env" --dry-run=server; done
           kubectl get nodes
 
+      # The Argo CD apps (infra/gitops) and the monitoring objects (monitoring/k8s) are instances of
+      # CRDs: install only those CRDs (Argo CD's from its pinned release, the Prometheus Operator's
+      # from the pinned chart), then dry-run every object against them.
+      - name: Validate the GitOps apps and the Kubernetes monitoring objects
+        run: |
+          chart_version=$(yq '.spec.sources[0].targetRevision' infra/gitops/apps/local/monitoring-stack.yaml)
+          kubectl kustomize infra/gitops/argocd | yq 'select(.kind == "CustomResourceDefinition")' | kubectl apply --server-side -f - >/dev/null
+          helm template monitoring kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts \
+            --version "$chart_version" --include-crds -f infra/gitops/values/kube-prometheus-stack-local.yaml \
+            | yq 'select(.kind == "CustomResourceDefinition")' | kubectl apply --server-side -f - >/dev/null
+          kubectl create namespace argocd && kubectl create namespace monitoring
+          kubectl apply --dry-run=server -f infra/gitops/apps/local/ -f infra/gitops/root-local.yaml
+          kubectl apply --dry-run=server -k monitoring
+
   # Terraform code is checked like Python code: formatting and "does it make sense" (validate:
   # names, types, references), with NO AWS login and nothing created. Every folder in
   # infra/terraform/ is one environment (aws-k3s, aws-eks).
@@ -202,6 +216,8 @@ jobs:
 
       # CD (continuous delivery): only for code that reached main. The image is published under
       # two tags: the exact commit id (never changes, so a deploy can name it) and "latest".
+      # For two CPU types: amd64 (Intel/AMD: EKS t3 nodes, most PCs) and arm64 (Apple Silicon
+      # laptops running kind, AWS Graviton). One tag, and each machine pulls its own variant.
       - name: Log in to GitHub Container Registry
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@v4
@@ -210,6 +226,20 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}   # automatic, short-lived token; no secret to manage
 
-      - name: Push the image
+      - name: Set up QEMU (lets this amd64 runner build the arm64 variant)
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: docker push --all-tags "$IMAGE"
+        uses: docker/setup-qemu-action@v4
+
+      - name: Build and push the image for amd64 and arm64
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/api/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          cache-from: type=gha   # the amd64 layers come from the build above
+          cache-to: type=gha,mode=max

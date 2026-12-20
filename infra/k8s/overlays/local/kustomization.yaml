@@ -11,8 +11,10 @@ resources:
 patches:
   - path: service-nodeport.yaml     # reach the API from the laptop: 127.0.0.1:30080
   - path: mlflow-address.yaml       # MLflow runs in Docker Compose on the laptop
-# The version to run here. To deploy another one, change newTag (the git commit the image was
-# built from, as CI tags it) and apply again: Kubernetes rolls it out copy by copy.
+  - path: serviceaccount.yaml       # pull the private ghcr.io image with the Secret ghcr-pull
+# The version to run here: the git commit the image was built from, as CI tags it.
+# Don't edit by hand: GitHub -> Actions -> Deploy changes it (infra/gitops/set_image.py), and
+# Argo CD rolls the new version out copy by copy. Rollback = Deploy an older commit.
 images:
   - name: ghcr.io/najath413/taxi-ml/api
-    newTag: 213d8abb685c131fed8442fbe6a6a73f794adbd8
+    newTag: 3d3e1e4a9ee4c8a7aad721677951a0f14269b9a2

@@ -1,0 +1,21 @@
+# Argo CD manages itself: its install and settings (../../argocd) follow Git like any app.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  project: default                 # Argo CD's own namespace is outside the "taxi" project's fence
+  source:
+    repoURL: https://github.com/Najath413/taxi-ml.git
+    targetRevision: main
+    path: infra/gitops/argocd
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: false                 # never delete parts of Argo CD by accident
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true       # its CRDs are too big for the classic "kubectl apply" annotation

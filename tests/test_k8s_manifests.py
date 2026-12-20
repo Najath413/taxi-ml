@@ -39,6 +39,10 @@ def deployment_problems(dep: dict) -> list[str]:
         problems.append("spread the copies over nodes (topologySpreadConstraints): one node failing must not stop the API")
     if any("pod-template-hash" not in s.get("matchLabelKeys", []) for s in spread):
         problems.append("spread: matchLabelKeys [pod-template-hash], or an update can put every new copy on one node")
+    if pod.get("serviceAccountName", "default") == "default":
+        problems.append("use the API's own service account, not the namespace's default one")
+    if pod.get("automountServiceAccountToken") is not False:
+        problems.append("automountServiceAccountToken must be false: the API never talks to Kubernetes")
     if not pod.get("securityContext", {}).get("runAsNonRoot"):
         problems.append("pod securityContext.runAsNonRoot must be true")
     for c in pod["containers"]:

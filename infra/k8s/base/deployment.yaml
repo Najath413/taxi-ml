@@ -24,6 +24,8 @@ spec:
       labels:
         app: taxi-api
     spec:
+      serviceAccountName: taxi-api        # its own identity (serviceaccount.yaml), not "default"
+      automountServiceAccountToken: false # no Kubernetes API token in the Pod: the API never needs one
       # Spread the copies over different nodes: if one node dies, the other copy keeps serving.
       topologySpreadConstraints:
         - maxSkew: 1

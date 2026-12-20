@@ -1,4 +1,4 @@
-.PHONY: setup data check validate prepare train tune register serve lint test notebook cluster cluster-delete image deploy traffic
+.PHONY: setup data check validate prepare train tune register serve lint test notebook cluster cluster-delete image deploy traffic gitops pull-secret
 
 setup:
 	python3 -m venv .venv
@@ -43,8 +43,10 @@ notebook:
 # ---- Kubernetes: local kind cluster (see infra/k8s/README.md) ----
 API_IMAGE := ghcr.io/najath413/taxi-ml/api
 
+# The Pods reach MLflow (Docker Compose) as http://mlflow:5000: attach the mlflow container to kind's network.
 cluster:
 	kind create cluster --config infra/k8s/kind-cluster.yaml --wait 240s
+	docker network connect kind mlflow 2>/dev/null || echo "(start MLflow, then: docker network connect kind mlflow)"
 
 cluster-delete:
 	kind delete cluster --name taxi
@@ -63,3 +65,10 @@ deploy:
 
 traffic:
 	.venv/bin/python infra/k8s/traffic.py
+
+# GitOps (infra/gitops/README.md): Argo CD deploys from Git; deploys start in GitHub Actions -> Deploy.
+gitops:
+	infra/gitops/bootstrap-local.sh
+
+pull-secret:
+	infra/gitops/add-pull-secret.sh

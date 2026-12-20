@@ -1,0 +1,12 @@
+# Argo CD itself, from its official manifest, pinned to one release (same idea as pinning packages).
+# Installed once by bootstrap-local.sh; after that the Application "argocd" (apps/local/argocd.yaml)
+# keeps it matching this folder, so even Argo CD's own settings change through Git.
+#   Upgrade: change the version in the URL, open a PR, merge: Argo CD upgrades itself.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml
+patches:
+  - path: argocd-cm.yaml

@@ -1,0 +1,23 @@
+# The prediction API on the laptop's kind cluster = whatever infra/k8s/overlays/local says on main.
+# A Deploy (GitHub Actions) changes the version there; Argo CD sees the commit and rolls it out.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taxi-api
+  namespace: argocd
+spec:
+  project: taxi
+  source:
+    repoURL: https://github.com/Najath413/taxi-ml.git
+    targetRevision: main
+    path: infra/k8s/overlays/local
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taxi
+  syncPolicy:
+    automated:
+      prune: true                  # removed from Git = removed from the cluster
+      selfHeal: true               # changed by hand (kubectl edit) = changed back to Git's version
+    retry:
+      limit: 5
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}
