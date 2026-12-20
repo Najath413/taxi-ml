@@ -11,3 +11,4 @@ scikit-learn==1.9.1
 xgboost-cpu==3.4.1     # the same xgboost, without the GPU libraries (~300 MB smaller)
 skops==0.16.0          # file format of the saved pipeline
 pyyaml==6.0.4          # imported by src.prepare
+prometheus-client==0.26.0  # GET /metrics for Prometheus (serving/metrics.py)

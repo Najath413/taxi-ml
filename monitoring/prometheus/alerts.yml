@@ -1,0 +1,54 @@
+# ALERT RULES: questions Prometheus asks every 15 s. When the answer stays "yes" for the time in
+# `for:`, the alert FIRES (Prometheus UI -> Alerts). `for:` avoids alarms about a single blip.
+# Production sends firing alerts to people (Alertmanager -> Slack, e-mail, PagerDuty).
+#
+# Tested in monitoring/prometheus/alerts_test.yml (promtool test rules): every alert can fire.
+groups:
+  - name: taxi-api
+    rules:
+      - alert: TaxiApiDown
+        # up = 1 if Prometheus could read /metrics, 0 if not (crashed, stopped, unreachable)
+        expr: up{job="taxi-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The prediction API is not answering"
+          description: "Prometheus could not read {{ $labels.instance }}/metrics for over 1 minute."
+
+      - alert: TaxiApiErrors
+        # Share of /predict requests that failed on OUR side (5xx) over the last 5 minutes
+        expr: |
+          sum(rate(taxi_api_requests_total{path="/predict", status=~"5.."}[5m]))
+            / sum(rate(taxi_api_requests_total{path="/predict"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Over 5% of predictions fail"
+          description: "{{ $value | humanizePercentage }} of /predict requests answered with a server error."
+
+      - alert: TaxiApiSlow
+        # p95: 95% of /predict answers were faster than this many seconds
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(taxi_api_request_duration_seconds_bucket{path="/predict"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Predictions are slow"
+          description: "95% of /predict answers took up to {{ $value | humanizeDuration }} (limit 0.5 s)."
+
+      - alert: TaxiApiBadRequests
+        # Share of requests WE rejected (422: invalid input). Many = a caller sends broken data,
+        # e.g. an app update changed a field: our problem too, its users get no predictions.
+        expr: |
+          sum(rate(taxi_api_requests_total{path="/predict", status="422"}[5m]))
+            / sum(rate(taxi_api_requests_total{path="/predict"}[5m])) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many prediction requests are invalid"
+          description: "{{ $value | humanizePercentage }} of /predict requests were rejected as invalid (422)."

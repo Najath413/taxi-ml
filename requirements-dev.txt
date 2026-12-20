@@ -9,3 +9,4 @@ ruff==0.17.7      # code checker; settings in pyproject.toml. A new ruff version
 fastapi==0.165.2  # prediction API (serving/); same versions as requirements-serving.txt
 uvicorn==0.56.0
 httpx==0.29.0     # used by FastAPI's TestClient in tests/test_api.py
+prometheus-client==0.26.0  # /metrics in the API; same version as requirements-serving.txt

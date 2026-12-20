@@ -5,6 +5,7 @@ import socket
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 from serving.app import create_app
 from serving.model import LoadedModel
@@ -97,3 +98,71 @@ def test_reload_picks_up_the_new_production_version(api):
     client, _ = api
     assert client.post("/reload").json()["version"] == "8"
     assert client.post("/predict", json=TRIP).json()["model_version"] == "8"
+
+
+# ---- /metrics (Prometheus) -------------------------------------------------------------------
+# The numbers live in one shared registry for the whole test run, so each test compares
+# "before" and "after" instead of expecting exact totals.
+
+
+def sample(metric: str, /, **labels: str) -> float:
+    return REGISTRY.get_sample_value(metric, labels) or 0.0
+
+
+def test_metrics_count_requests_by_endpoint_and_status(api):
+    client, _ = api
+    ok = {"method": "POST", "path": "/predict", "status": "200"}
+    bad = {"method": "POST", "path": "/predict", "status": "422"}
+    before_ok, before_bad = sample("taxi_api_requests_total", **ok), sample("taxi_api_requests_total", **bad)
+
+    client.post("/predict", json=TRIP)
+    client.post("/predict", json={**TRIP, "trip_distance": -1})  # invalid -> 422
+
+    assert sample("taxi_api_requests_total", **ok) == before_ok + 1
+    assert sample("taxi_api_requests_total", **bad) == before_bad + 1
+    assert sample("taxi_api_request_duration_seconds_count", method="POST", path="/predict") >= 2
+
+
+def test_metrics_record_what_the_model_saw_and_said(api):
+    client, _ = api
+    count, total = sample("taxi_api_predicted_duration_minutes_count"), sample("taxi_api_predicted_duration_minutes_sum")
+    distance = sample("taxi_api_trip_distance_miles_sum")
+
+    client.post("/predict", json=TRIP)
+
+    assert sample("taxi_api_predicted_duration_minutes_count") == count + 1
+    assert sample("taxi_api_predicted_duration_minutes_sum") == total + 12.5  # the fake model's answer
+    assert sample("taxi_api_trip_distance_miles_sum") == distance + 1.8
+
+
+def test_metrics_show_which_model_is_live_after_a_reload(api):
+    client, _ = api
+    info = {"name": "taxi-duration", "alias": "production"}
+    assert sample("taxi_api_model_info", version="7", **info) == 1
+
+    client.post("/reload")
+
+    assert sample("taxi_api_model_info", version="8", **info) == 1
+    assert REGISTRY.get_sample_value("taxi_api_model_info", {"version": "7", **info}) is None  # the old one is gone
+
+
+def test_unknown_urls_share_one_label(api):
+    """Scanners try thousands of URLs; one label each would flood Prometheus."""
+    client, _ = api
+    before = sample("taxi_api_requests_total", method="GET", path="other", status="404")
+
+    assert client.get("/wp-admin/setup.php").status_code == 404
+
+    assert sample("taxi_api_requests_total", method="GET", path="other", status="404") == before + 1
+    assert REGISTRY.get_sample_value("taxi_api_requests_total", {"method": "GET", "path": "/wp-admin/setup.php", "status": "404"}) is None
+
+
+def test_metrics_page_is_prometheus_text_and_not_counted_as_traffic(api):
+    client, _ = api
+    response = client.get("/metrics")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "taxi_api_requests_total" in response.text
+    assert "/metrics" not in client.get("/openapi.json").text  # hidden from /docs
+    assert REGISTRY.get_sample_value("taxi_api_requests_total", {"method": "GET", "path": "/metrics", "status": "200"}) is None
